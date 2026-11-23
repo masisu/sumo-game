@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#120c08">
+<link rel="icon" href="data:,">
+<title>大相撲 3D — はっけよい</title>
+<style>
+  :root { --mincho: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif; --gothic: "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif; }
+  html, body { margin: 0; height: 100%; background: #120c08; overflow: hidden; color: #f5ecd9; font-family: var(--gothic); }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .panel { position: absolute; top: 14px; width: min(36vw, 380px); background: rgba(20,12,6,.72); border: 1px solid rgba(214,180,120,.45); border-radius: 6px; padding: 8px 12px; }
+  #pE { left: 14px; } #pW { right: 14px; text-align: right; }
+  .name { font-family: var(--mincho); font-size: 22px; font-weight: 700; letter-spacing: .1em; }
+  .side { font-size: 13px; opacity: .8; margin: 0 6px; }
+  .bar { position: relative; height: 10px; background: #3a2a1c; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+  .bar > i { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; transition: width .08s; }
+  #pW .bar > i { left: auto; right: 0; }
+  .lbl { font-size: 11px; opacity: .75; margin-top: 4px; }
+  .st > i { background: linear-gradient(90deg, #c9a227, #f2d35b); }
+  .bl > i { background: linear-gradient(90deg, #3f8fc9, #8fd0ff); }
+  .bl.danger > i { background: linear-gradient(90deg, #b0302a, #ff6b5b); }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 3px; background: #6d1f1f; margin-top: 4px; visibility: hidden; }
+  .tag.on { visibility: visible; }
+  #score { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-family: var(--mincho); font-size: 18px; background: rgba(20,12,6,.72); padding: 6px 14px; border-radius: 6px; border: 1px solid rgba(214,180,120,.45); }
+  #call { position: absolute; top: 34%; left: 0; right: 0; text-align: center; font-family: var(--mincho); font-weight: 900; font-size: clamp(36px, 7vw, 88px); color: #fff7e6; text-shadow: 0 0 18px rgba(0,0,0,.9), 0 3px 0 #6d1f1f; letter-spacing: .12em; opacity: 0; transition: opacity .25s; }
+  #call.on { opacity: 1; }
+  #events { position: absolute; bottom: 64px; left: 50%; transform: translateX(-50%); text-align: center; font-size: 18px; font-family: var(--mincho); }
+  #events div { background: rgba(20,12,6,.65); margin-top: 4px; padding: 3px 14px; border-radius: 4px; animation: fade 2.2s forwards; }
+  @keyframes fade { 0% { opacity: 0; transform: translateY(6px);} 10% { opacity: 1; transform: none;} 75% { opacity: 1;} 100% { opacity: 0;} }
+  #help { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 12px; opacity: .75; background: rgba(20,12,6,.6); padding: 4px 12px; border-radius: 4px; white-space: nowrap; }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(20,10,4,.55), rgba(10,5,2,.85)); }
+  .overlay.on { display: flex; }
+  .card { text-align: center; padding: 28px 40px; border: 2px solid #b8935a; background: rgba(28,16,8,.92); border-radius: 8px; max-width: 640px; }
+  .card h1 { font-family: var(--mincho); font-size: 54px; margin: 0 0 4px; letter-spacing: .2em; }
+  .card h2 { font-family: var(--mincho); font-size: 22px; margin: 6px 0 18px; font-weight: 400; opacity: .9; }
+  .kimarite { font-family: var(--mincho); font-weight: 900; font-size: 72px; letter-spacing: .15em; color: #ffe9b8; margin: 6px 0; }
+  .winner { font-family: var(--mincho); font-size: 28px; }
+  button { pointer-events: auto; font-family: var(--mincho); font-size: 20px; color: #fff3dc; background: #6d1f1f; border: 1px solid #d0a868; padding: 10px 24px; margin: 6px; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #8d2b2b; }
+  button.sub { background: #3a2a1c; font-size: 16px; }
+  .controls { font-size: 14px; text-align: left; margin: 16px auto 0; line-height: 1.7; opacity: .9; display: inline-block; }
+  kbd { background: #3a2a1c; border: 1px solid #806040; border-radius: 3px; padding: 0 5px; font-family: var(--gothic); font-size: 12px; }
+
+  /* ---- タッチ操作 ---- */
+  html, body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  #touch { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 5; }
+  body.touch #touch.on { display: block; }
+  #stickZone { position: absolute; left: 0; top: 30%; bottom: 0; width: 45%; pointer-events: auto; }
+  #stickBase { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(240,215,170,.55); background: rgba(30,18,8,.35); left: calc(env(safe-area-inset-left) + 110px); top: calc(100% - 110px); }
+  #stickKnob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: rgba(240,215,170,.75); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  #btns { position: absolute; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 14px); width: 230px; height: 210px; pointer-events: none; }
+  .tb { position: absolute; width: 78px; height: 78px; border-radius: 50%; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: var(--mincho); font-weight: 700; font-size: 17px; color: #fff3dc; border: 2px solid rgba(240,215,170,.75); box-shadow: 0 3px 8px rgba(0,0,0,.5); line-height: 1.1; }
+  .tb small { font-size: 10px; font-weight: 400; opacity: .8; font-family: var(--gothic); }
+  .tb.down { transform: scale(.9); filter: brightness(1.35); }
+  #bJ { right: 0; bottom: 58px; background: rgba(150,40,40,.8); }
+  #bK { right: 88px; bottom: 0; background: rgba(40,90,140,.8); }
+  #bL { right: 88px; bottom: 118px; background: rgba(120,80,30,.85); }
+  #bS { right: 176px; bottom: 58px; background: rgba(60,60,60,.8); width: 70px; height: 70px; font-size: 14px; }
+  body.touch #help { display: none; }
+  body.touch .panel { width: min(34vw, 300px); padding: 5px 8px; top: calc(env(safe-area-inset-top) + 6px); }
+  body.touch .name { font-size: 16px; }
+  body.touch .lbl { font-size: 9px; margin-top: 2px; }
+  body.touch .bar { height: 7px; margin-top: 2px; }
+  body.touch #score { font-size: 14px; top: calc(env(safe-area-inset-top) + 6px); padding: 4px 8px; }
+  body.touch #events { bottom: 46%; font-size: 15px; white-space: nowrap; }
+  body.touch .desktop-only { display: none !important; }
+  .touch-only { display: none; }
+  body.touch .touch-only { display: block; }
+  body.touch .card { padding: 16px 20px; max-width: 92vw; max-height: 92vh; overflow: auto; }
+  body.touch .card h1 { font-size: 40px; }
+  body.touch .kimarite { font-size: 52px; }
+  body.touch button { font-size: 22px; padding: 14px 30px; min-height: 52px; touch-action: manipulation; }
+  #rotateHint { position: fixed; left: 0; right: 0; bottom: 38%; text-align: center; font-size: 14px; opacity: .85; display: none; pointer-events: none; z-index: 6; }
+  @media (orientation: portrait) { body.touch #rotateHint.on { display: block; } body.touch .panel { width: 40vw; } body.touch .panel .lbl { display: none; } body.touch #score { top: calc(env(safe-area-inset-top) + 92px); } body.touch #btns { transform: scale(.85); transform-origin: right bottom; } }
+  @media (max-height: 420px) { body.touch .panel .lbl { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "cannon-es": "./vendor/cannon-es.js" } }
+</script>
+</head>
+<body>
+<div id="touch">
+  <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+  <div id="btns">
+    <div class="tb" id="bJ" data-act="tsuppari">突っ張り<small>J</small></div>
+    <div class="tb" id="bK" data-act="grip">組む<small>K</small></div>
+    <div class="tb" id="bL" data-act="waza">投げ<small>はたき</small></div>
+    <div class="tb" id="bS">低く<small>長押し</small></div>
+  </div>
+</div>
+<div id="rotateHint">📱 横向きにすると遊びやすいです</div>
+<div id="hud">
+  <div class="panel" id="pE">
+    <span class="side">東</span><span class="name" id="nE">雷電山</span>
+    <div class="lbl">体力</div><div class="bar st" id="stE"><i></i></div>
+    <div class="lbl">バランス</div><div class="bar bl" id="blE"><i></i></div>
+    <span class="tag" id="gE">組み</span> <span class="tag" id="lE" style="background:#2c4a6d">低い構え</span>
+  </div>
+  <div class="panel" id="pW">
+    <span class="name" id="nW">黒鷲</span><span class="side">西</span>
+    <div class="lbl">体力</div><div class="bar st" id="stW"><i></i></div>
+    <div class="lbl">バランス</div><div class="bar bl" id="blW"><i></i></div>
+    <span class="tag" id="lW" style="background:#2c4a6d">低い構え</span> <span class="tag" id="gW">組み</span>
+  </div>
+  <div id="score">東 0 − 0 西</div>
+  <div id="call"></div>
+  <div id="events"></div>
+  <div id="help"></div>
+</div>
+
+<div class="overlay on" id="title">
+  <div class="card">
+    <h1>大相撲 3D</h1>
+    <h2>はっけよい — 物理演算の相撲</h2>
+    <button data-mode="cpu">一人で取る（対 CPU）</button>
+    <button data-mode="2p" class="desktop-only">二人で取る</button>
+    <button data-mode="auto" class="sub">観戦（CPU 同士）</button>
+    <div class="controls touch-only">左側をなぞって移動 ／ 右のボタンで技<br>「はっけよい！」で前に倒して立ち合い。<br>相手を俵の外に出すか、土につけたら勝ち。</div>
+    <div class="controls desktop-only">
+      <b>東（1P）</b>：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動 ／ <kbd>J</kbd> 突っ張り ／ <kbd>K</kbd> 組む・離す ／ <kbd>L</kbd> 投げ（組み時）・はたき ／ <kbd>Shift</kbd> 低い構え<br>
+      <b>西（2P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>（テンキー）または <kbd>,</kbd><kbd>.</kbd><kbd>/</kbd> 技 ／ テンキー<kbd>0</kbd> または 右<kbd>Shift</kbd> 低い構え<br>
+      立ち合い：「はっけよい」の後に前へ入力で立つ。遅れると不利。<br>
+      勝ち：相手の足を俵の外に出す／足の裏以外を土につける。<br>
+      <kbd>R</kbd> もう一番　<kbd>Esc</kbd> タイトル　<kbd>V</kbd> 実況音声 ON/OFF
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="result">
+  <div class="card">
+    <div class="winner" id="rWinner">雷電山の勝ち</div>
+    <div class="kimarite" id="rKimarite">寄り切り</div>
+    <div id="rDetail" style="opacity:.8;margin-bottom:14px"></div>
+    <button id="again">もう一番</button>
+    <button id="toTitle" class="sub">タイトルへ</button>
+  </div>
+</div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

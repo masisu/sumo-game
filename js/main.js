@@ -1,0 +1,431 @@
+// 大相撲 3D — メイン
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { buildArena, buildGyoji, RING_R, TOP } from './dohyo.js';
+import { Rikishi } from './rikishi.js';
+import { CpuAI } from './ai.js';
+
+const params = new URLSearchParams(location.search);
+const IS_TOUCH = params.has('touch') || matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+if (IS_TOUCH) document.body.classList.add('touch');
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message)));
+
+// ---------- レンダラ / シーン ----------
+const renderer = new THREE.WebGLRenderer({ antialias: !IS_TOUCH, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('auto') });
+renderer.setPixelRatio(Math.min(IS_TOUCH ? 1.5 : 2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x140d08);
+scene.fog = new THREE.Fog(0x140d08, 14, 34);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 5, 10);
+if (camera.aspect < 1) { camera.fov = 62; camera.updateProjectionMatrix(); }
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 62 : 42; camera.updateProjectionMatrix();
+});
+
+// ---------- 物理 ----------
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, 0, 0) }); // 重力は力士ごとに手動で適用
+world.solver.iterations = 12;
+const rikMat = new CANNON.Material('rikishi');
+const groundMat = new CANNON.Material('ground');
+world.addContactMaterial(new CANNON.ContactMaterial(rikMat, rikMat, { friction: 0.35, restitution: 0.0 }));
+world.addContactMaterial(new CANNON.ContactMaterial(rikMat, groundMat, { friction: 0.7, restitution: 0.05 }));
+
+buildArena(scene, world, groundMat);
+if (IS_TOUCH) scene.traverse(o => { if (o.isSpotLight && o.castShadow) o.shadow.mapSize.set(1024, 1024); });
+const gyoji = buildGyoji(scene);
+
+const east = new Rikishi({ world, scene, shikona: '雷電山', side: -1, mawashiColor: 0x5b2a86, skinColor: 0xe2b597, material: rikMat });
+const west = new Rikishi({ world, scene, shikona: '黒鷲', side: 1, mawashiColor: 0x0e4f4c, skinColor: 0xd09c78, material: rikMat });
+const rik = [east, west];
+
+// ---------- 入力 ----------
+const keys = new Set();
+const pending = [[], []];
+const P1 = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', low: ['ShiftLeft'], acts: { KeyJ: 'tsuppari', KeyK: 'grip', KeyL: 'waza' } };
+const P2 = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', low: ['ShiftRight', 'Numpad0'],
+  acts: { Numpad1: 'tsuppari', Numpad2: 'grip', Numpad3: 'waza', Comma: 'tsuppari', Period: 'grip', Slash: 'waza' } };
+addEventListener('keydown', e => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'].includes(e.code)) e.preventDefault();
+  initAudio();
+  if (e.repeat) { keys.add(e.code); return; }
+  keys.add(e.code);
+  if (P1.acts[e.code]) pending[0].push(P1.acts[e.code]);
+  if (P2.acts[e.code] && game.mode === '2p') pending[1].push(P2.acts[e.code]);
+  if (e.code === 'KeyR' && (game.phase === 'result' || game.phase === 'bout')) startBout();
+  if (e.code === 'Escape') toTitle();
+  if (e.code === 'KeyV') { voiceOn = !voiceOn; event(voiceOn ? '実況音声 ON' : '実況音声 OFF'); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+// ---------- タッチ操作 ----------
+const touchIn = { x: 0, y: 0, low: false };
+(function setupTouch() {
+  const zone = document.getElementById('stickZone'), base = document.getElementById('stickBase'), knob = document.getElementById('stickKnob');
+  let sid = null, ox = 0, oy = 0;
+  const R = 55;
+  const home = () => { base.style.left = ''; base.style.top = ''; knob.style.transform = ''; };
+  zone.addEventListener('pointerdown', e => {
+    e.preventDefault(); initAudio();
+    sid = e.pointerId; zone.setPointerCapture(e.pointerId);
+    const zr = zone.getBoundingClientRect();
+    ox = e.clientX; oy = e.clientY;
+    base.style.left = (e.clientX - zr.left) + 'px'; base.style.top = (e.clientY - zr.top) + 'px';
+    touchIn.x = touchIn.y = 0;
+  });
+  zone.addEventListener('pointermove', e => {
+    if (e.pointerId !== sid) return;
+    e.preventDefault();
+    let dx = e.clientX - ox, dy = e.clientY - oy;
+    const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const m = Math.min(1, d / R);
+    const dead = 0.18;
+    if (m < dead) { touchIn.x = touchIn.y = 0; return; }
+    const k = (m - dead) / (1 - dead) / Math.max(1e-3, Math.hypot(dx, dy));
+    touchIn.x = dx * k; touchIn.y = dy * k;
+  });
+  const end = e => { if (e.pointerId !== sid) return; sid = null; touchIn.x = touchIn.y = 0; home(); };
+  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  document.querySelectorAll('#btns .tb').forEach(b => {
+    const act = b.dataset.act;
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); initAudio(); b.classList.add('down');
+      b.setPointerCapture(e.pointerId);
+      if (act) pending[0].push(act); else touchIn.low = true;
+      if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+    });
+    const up = () => { b.classList.remove('down'); if (!act) touchIn.low = false; };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  });
+  // ページのスクロール・ズーム・ダブルタップ拡大を防ぐ
+  const stop = e => e.preventDefault();
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('.card')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', stop);
+  document.addEventListener('dblclick', stop);
+  let lastTap = 0;
+  document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTap < 300 && !e.target.closest('button')) e.preventDefault(); lastTap = n; }, { passive: false });
+  document.addEventListener('contextmenu', stop);
+})();
+function updateTouchUi() {
+  const on = IS_TOUCH && game.mode !== 'auto' && ['shikiri', 'miatte', 'hakkeyoi', 'bout'].includes(game.phase);
+  document.getElementById('touch').classList.toggle('on', on);
+  document.getElementById('rotateHint').classList.toggle('on', IS_TOUCH && innerWidth < innerHeight && game.phase !== 'result');
+}
+function readHuman(map, r) {
+  let x = 0, z = 0;
+  if (keys.has(map.right)) x += 1; if (keys.has(map.left)) x -= 1;
+  if (keys.has(map.down)) z += 1; if (keys.has(map.up)) z -= 1;
+  if (map === P1 && (touchIn.x || touchIn.y)) { x += touchIn.x; z += touchIn.y; }
+  // カメラ基準 (画面の右 = +X, 画面の奥 = -Z) をカメラの向きに合わせて回転
+  const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+  const rgt = new THREE.Vector3(-f.z, 0, f.x);
+  const d = rgt.multiplyScalar(x).addScaledVector(f, -z);
+  r.ctrl.x = d.x; r.ctrl.z = d.z;
+  r.ctrl.low = map.low.some(k => keys.has(k)) || (map === P1 && touchIn.low);
+}
+
+// ---------- 音 ----------
+let audio = null, voiceOn = !params.has('auto');
+function initAudio() {
+  if (audio) return;
+  try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+}
+function sfx(kind) {
+  if (!audio || audio.state !== 'running') { if (audio) audio.resume?.(); return; }
+  const t = audio.currentTime;
+  const len = kind === 'fall' ? 0.35 : 0.12;
+  const buf = audio.createBuffer(1, audio.sampleRate * len, audio.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, kind === 'fall' ? 2 : 4);
+  const src = audio.createBufferSource(); src.buffer = buf;
+  const flt = audio.createBiquadFilter(); flt.type = 'lowpass';
+  flt.frequency.value = kind === 'slap' ? 2600 : kind === 'fall' ? 500 : 1200;
+  const g = audio.createGain(); g.gain.value = kind === 'fall' ? 0.9 : 0.5;
+  src.connect(flt).connect(g).connect(audio.destination); src.start(t);
+}
+function say(text) {
+  if (!voiceOn || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = 1.05; u.pitch = 0.8;
+    speechSynthesis.speak(u);
+  } catch (e) { /* 音声なしで続行 */ }
+}
+
+// ---------- HUD ----------
+const $ = id => document.getElementById(id);
+const callEl = $('call');
+let callTimer = 0;
+function call(text, dur = 1.4, speak = true) {
+  callEl.textContent = text; callEl.classList.add('on'); callTimer = dur;
+  if (speak) say(text);
+}
+function event(text) {
+  game.log.push(`${game.phase}@${game.t.toFixed(2)} ${text}`);
+  const el = document.createElement('div'); el.textContent = text;
+  $('events').appendChild(el);
+  setTimeout(() => el.remove(), 2300);
+  while ($('events').children.length > 3) $('events').firstChild.remove();
+}
+function updateHud() {
+  for (const [r, s] of [[east, 'E'], [west, 'W']]) {
+    $('st' + s).firstChild.style.width = Math.max(0, r.stamina) + '%';
+    $('bl' + s).firstChild.style.width = Math.max(0, r.balance) + '%';
+    $('bl' + s).classList.toggle('danger', r.balance < 35);
+    $('g' + s).classList.toggle('on', !!r.gripTarget);
+    $('l' + s).classList.toggle('on', r.state === 'stand' && r.ctrl.low && !r.crouch);
+  }
+  $('score').textContent = `東 ${game.score[0]} − ${game.score[1]} 西`;
+}
+
+// ---------- ゲーム進行 ----------
+const game = {
+  mode: 'cpu', phase: 'title', t: 0, score: [0, 0], timeScale: 1, nokottaT: 0,
+  charged: [false, false], chargeT: [0, 0], result: null, log: [],
+  event, sfx,
+};
+let ais = [null, new CpuAI(west, east)];
+
+function setHelp() {
+  const h = {
+    cpu: '東: WASD 移動 ／ J 突っ張り ／ K 組む ／ L 投げ・はたき ／ Shift 低い構え ／ R もう一番 ／ Esc タイトル',
+    '2p': '東: WASD・J/K/L・左Shift　|　西: 矢印・テンキー1/2/3（または , . /）・右Shift/テンキー0',
+    auto: '観戦モード ／ R もう一番 ／ Esc タイトル',
+  }[game.mode];
+  $('help').textContent = h;
+  if (IS_TOUCH && game.mode === '2p') game.mode = 'cpu';
+}
+
+function startBout() {
+  $('result').classList.remove('on'); $('title').classList.remove('on');
+  east.reset(-0.82, 0, Math.PI / 2);
+  west.reset(0.82, 0, -Math.PI / 2);
+  ais = [game.mode === 'auto' ? new CpuAI(east, west) : null, game.mode === '2p' ? null : new CpuAI(west, east)];
+  east.ai = !!ais[0]; west.ai = !!ais[1];
+  game.phase = 'shikiri'; game.t = 0; game.timeScale = 1;
+  game.charged = [false, false]; game.chargeT = [0, 0]; game.result = null; game.log = [];
+  pending[0].length = 0; pending[1].length = 0;
+  call('仕切り', 1.6, false);
+  setHelp();
+}
+function toTitle() {
+  game.phase = 'title';
+  $('result').classList.remove('on'); $('title').classList.add('on');
+}
+document.querySelectorAll('#title button').forEach(b => b.addEventListener('click', () => {
+  initAudio(); game.mode = b.dataset.mode; game.score = [0, 0]; startBout();
+}));
+$('again').addEventListener('click', () => startBout());
+$('toTitle').addEventListener('click', () => toTitle());
+
+function charge(i) {
+  const r = rik[i];
+  if (game.charged[i]) return;
+  game.charged[i] = true; game.chargeT[i] = game.t;
+  r.crouch = false;
+  const f = r.fwd();
+  const other = game.charged[1 - i] ? game.t - game.chargeT[1 - i] : -1;
+  let power = 3.0;
+  if (other > 0.45) { r.balance -= 25; r.stamina -= 10; power = 2.0; event(`${r.shikona} 立ち遅れ！`); }
+  r.body.velocity.x += f.x * power; r.body.velocity.z += f.z * power;
+}
+
+function kimarite(loser, winner, how) {
+  const now = performance.now() / 1000;
+  const h = loser.lastHit && now - loser.lastHit.t < 1.6 ? loser.lastHit : null;
+  const type = h ? h.type : null;
+  if (how === 'out') {
+    const behind = loser.pos().sub(winner.pos()).normalize().dot(loser.fwd()) > 0.45;
+    if (behind) return ['送り出し', '背後から押し出した'];
+    if (type === 'throw') return [h.name, '投げで土俵の外へ'];
+    if (type === 'tsuppari') return ['突き出し', '突っ張りで土俵の外へ'];
+    if (type === 'yori' || winner.gripTarget === loser) return ['寄り切り', 'まわしを取って寄り切った'];
+    if (type === 'push') return ['押し出し', '押して土俵の外へ'];
+    if (type === 'hataki') return ['突き落とし', 'いなされて土俵を割った'];
+    return ['踏み出し', '非技：自ら土俵を踏み出した'];
+  }
+  if (type === 'throw') return [h.name, 'まわしを引いて投げた'];
+  if (type === 'hataki') return ['はたき込み', '相手の出足をはたいて落とした'];
+  if (loser.overcommit > 0) return ['突き落とし', '前に出る勢いを利用して落とした'];
+  if (type === 'tsuppari') return ['突き倒し', '突っ張りで倒した'];
+  if (type === 'yori') return ['寄り倒し', '寄って倒した'];
+  if (type === 'push') return ['押し倒し', '押して倒した'];
+  if (type === 'selfthrow') return ['腰砕け', '非技：自ら体勢を崩した'];
+  return ['腰砕け', '非技：自ら体勢を崩した'];
+}
+
+function decide(li, how) {
+  if (game.phase === 'result') return;
+  const loser = rik[li], winner = rik[1 - li];
+  const [k, detail] = kimarite(loser, winner, how);
+  game.log.push(`DECIDE ${how} loser=${loser.shikona} ${k} pos=${loser.body.position.x.toFixed(2)},${loser.body.position.z.toFixed(2)} feet=${loser.feet.map(f => f.pos.length().toFixed(2))} v=${loser.vel().length().toFixed(2)}`);
+  game.phase = 'result'; game.t = 0; game.timeScale = 0.35;
+  game.score[1 - li]++;
+  game.result = { winner: 1 - li, kimarite: k, how };
+  winner.ctrl.x = winner.ctrl.z = 0;
+  loser.ctrl.x = loser.ctrl.z = 0;
+  call('勝負あり！', 1.2, false);
+  $('rWinner').textContent = `${winner.side < 0 ? '東' : '西'}・${winner.shikona} の勝ち`;
+  $('rKimarite').textContent = k;
+  $('rDetail').textContent = detail;
+  setTimeout(() => { if (game.phase === 'result') { $('result').classList.add('on'); say(`${k}で、${winner.shikona}`); } }, 1700);
+}
+
+// ---------- 物理更新 ----------
+const FIXED = 1 / 120;
+function physicsStep(dt) {
+  const active = game.phase === 'hakkeyoi' || game.phase === 'bout' || game.phase === 'result';
+  // アクション
+  for (let i = 0; i < 2; i++) {
+    const acts = pending[i].splice(0);
+    if (!active) continue;
+    for (const a of acts) {
+      if (game.phase === 'hakkeyoi' && !game.charged[i]) { charge(i); continue; }
+      if (game.phase === 'result') continue;
+      const me = rik[i], opp = rik[1 - i];
+      if (a === 'tsuppari') me.tsuppari(opp, game);
+      else if (a === 'grip') me.grip(opp, game);
+      else if (a === 'waza') me.waza(opp, game);
+    }
+  }
+  east.step(dt, west, game);
+  west.step(dt, east, game);
+  world.step(dt);
+  if (params.has('debug')) for (const r of rik) {
+    const sp = r.vel().length();
+    if (r.state === 'stand' && sp > 3.0 && !r._dbg) { r._dbg = 1; game.log.push(`FAST ${r.shikona} sp=${sp.toFixed(2)} grip=${!!r.gripTarget}/${!!rik[1 - rik.indexOf(r)].gripTarget} dist=${r.pos().distanceTo(rik[1 - rik.indexOf(r)].pos()).toFixed(2)} ctrl=${r.ctrl.x.toFixed(2)},${r.ctrl.z.toFixed(2)} bal=${r.balance | 0} hit=${r.lastHit && r.lastHit.type}`); }
+    if (sp < 2) r._dbg = 0;
+  }
+  if (game.phase === 'bout' || game.phase === 'hakkeyoi') {
+    for (let i = 0; i < 2; i++) {
+      const r = rik[i];
+      if (r.state !== 'stand' && r.touched) { decide(i, 'fall'); break; }
+      if (r.outOfRing()) { decide(i, 'out'); break; }
+    }
+  }
+}
+
+function updatePhase(dt) {
+  game.t += dt;
+  if (callTimer > 0) { callTimer -= dt; if (callTimer <= 0) callEl.classList.remove('on'); }
+  // 操作
+  const human = [game.mode !== 'auto', game.mode === '2p'];
+  const maps = [P1, P2];
+  for (let i = 0; i < 2; i++) {
+    if (game.phase === 'title' || game.phase === 'result') { rik[i].ctrl.x = rik[i].ctrl.z = 0; continue; }
+    if (human[i]) readHuman(maps[i], rik[i]);
+    else if (ais[i]) {
+      const acts = ais[i].update(dt, game.phase, game.t);
+      for (const a of acts) pending[i].push(a);
+    }
+  }
+  switch (game.phase) {
+    case 'shikiri':
+      for (const r of rik) { r.ctrl.x = r.ctrl.z = 0; }
+      if (game.t > 1.8) { game.phase = 'miatte'; game.t = 0; call('見合って', 1.1); }
+      break;
+    case 'miatte':
+      for (const r of rik) { r.ctrl.x = r.ctrl.z = 0; }
+      if (game.t > 1.2) { game.phase = 'hakkeyoi'; game.t = 0; call('はっけよい！', 1.2); }
+      break;
+    case 'hakkeyoi':
+      for (let i = 0; i < 2; i++) {
+        const r = rik[i];
+        if (!game.charged[i]) {
+          const fwdIn = r.ctrl.x * r.fwd().x + r.ctrl.z * r.fwd().z;
+          if (fwdIn > 0.5 || game.t > 2.5) charge(i);
+          else { r.ctrl.x = r.ctrl.z = 0; }
+        }
+      }
+      if (game.charged[0] && game.charged[1]) { game.phase = 'bout'; game.t = 0; game.nokottaT = 0.6; }
+      break;
+    case 'bout':
+      game.nokottaT -= dt;
+      if (game.nokottaT <= 0) { call('のこった！', 0.8, true); game.nokottaT = 2.2 + Math.random(); }
+      break;
+    case 'result':
+      if (game.t > 1.0) game.timeScale = Math.min(1, game.timeScale + dt);
+      break;
+  }
+}
+
+// ---------- カメラ / 行司 ----------
+const camTarget = new THREE.Vector3(0, TOP + 0.9, 0);
+const camPos = new THREE.Vector3(0, 5, 10);
+let orbit = 0;
+function updateCamera(dt) {
+  const a = east.group.position, b = west.group.position;
+  const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+  const sep = Math.hypot(a.x - b.x, a.z - b.z);
+  let want, look;
+  if (game.phase === 'title') {
+    orbit += dt * 0.12;
+    want = new THREE.Vector3(Math.sin(orbit) * 10, 4.5, Math.cos(orbit) * 10);
+    look = new THREE.Vector3(0, TOP + 0.6, 0);
+  } else {
+    // 正面からのテレビ中継風アングル
+    const zoom = game.phase === 'result' ? 0.85 : 1;
+    want = new THREE.Vector3(mid.x * 0.55, TOP + (3.2 + sep * 0.35) * zoom, mid.z * 0.4 + (6.4 + sep * 0.7) * zoom);
+    look = new THREE.Vector3(mid.x * 0.85, TOP + 0.75, mid.z * 0.85);
+  }
+  const k = Math.min(1, dt * 2.5);
+  camPos.lerp(want, k); camTarget.lerp(look, k);
+  camera.position.copy(camPos); camera.lookAt(camTarget);
+
+  // 行司は二人の横 (カメラの奥側) に立つ
+  const axis = new THREE.Vector3(b.x - a.x, 0, b.z - a.z); if (axis.lengthSq() < 1e-4) axis.set(1, 0, 0); axis.normalize();
+  const perp = new THREE.Vector3(-axis.z, 0, axis.x); if (perp.z > 0) perp.negate();
+  const gp = new THREE.Vector3(mid.x, 0, mid.z).addScaledVector(perp, 2.3);
+  if (gp.length() > RING_R + 0.4) gp.setLength(RING_R + 0.4);
+  gyoji.position.lerp(new THREE.Vector3(gp.x, TOP, gp.z), Math.min(1, dt * 2));
+  gyoji.lookAt(mid.x, TOP, mid.z);
+  const gb = gyoji.userData.gunbai;
+  let raise = 0;
+  if (game.phase === 'miatte' || game.phase === 'shikiri') raise = 0.3;
+  if (game.phase === 'hakkeyoi' || game.phase === 'bout') raise = 1.0 + Math.sin(performance.now() / 180) * 0.15;
+  if (game.phase === 'result') raise = 1.4;
+  gb.rotation.z += (-0.4 - raise - gb.rotation.z) * Math.min(1, dt * 6);
+  if (game.phase === 'result' && game.result) {
+    const w = rik[game.result.winner].group.position;
+    const local = gyoji.worldToLocal(new THREE.Vector3(w.x, TOP + 1.3, w.z));
+    gb.position.x += ((local.x > 0 ? 0.35 : -0.35) - gb.position.x) * Math.min(1, dt * 4);
+  } else gb.position.x += (0.3 - gb.position.x) * Math.min(1, dt * 4);
+}
+
+// ---------- ループ ----------
+const speed = parseFloat(params.get('speed') || '1');
+let acc = 0, last = performance.now();
+function frame(now) {
+  const rdt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = rdt * speed;
+  updatePhase(dt);
+  acc += dt * game.timeScale;
+  let n = 0;
+  while (acc >= FIXED && n < 12 * Math.max(1, speed)) { physicsStep(FIXED); acc -= FIXED; n++; }
+  if (n >= 12 * Math.max(1, speed)) acc = 0;
+  east.syncVisual(rdt, west); west.syncVisual(rdt, east);
+  updateCamera(rdt);
+  updateHud(); updateTouchUi();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// 初期配置 (タイトル背景)
+east.reset(-0.82, 0, Math.PI / 2);
+west.reset(0.82, 0, -Math.PI / 2);
+setHelp();
+requestAnimationFrame(frame);
+
+if (params.has('auto')) { game.mode = 'auto'; startBout(); }
+window.sumo = { touchIn, IS_TOUCH, game, east, west, errors, startBout, scene, camera };
