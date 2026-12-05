@@ -8,12 +8,107 @@ const GRAV = 9.82;
 const UP = new THREE.Vector3(0, 1, 0);
 const tA = new THREE.Vector3(), tB = new THREE.Vector3();
 
-function limbMesh(mat, rBottom, rTop) {
-  const g = new THREE.CylinderGeometry(rTop, rBottom, 1, 14, 1);
+function limbMesh(mat, rBottom, rTop, bulge = 0) {
+  // 円柱を長さ方向に伸ばす前提なので、 Lathe の縦圧縮で団子にならないようテーパー円柱にする
+  const g = new THREE.CylinderGeometry(rTop, rBottom + bulge * 0.3, 1, 18, 3);
   g.translate(0, 0.5, 0);
   const m = new THREE.Mesh(g, mat);
   m.castShadow = true;
+  m.receiveShadow = true;
   return m;
+}
+function makeSkinMat(skinColor) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#e8c4ab'; ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 9000; i++) {
+    const v = (Math.random() - 0.5) * 36;
+    ctx.fillStyle = `rgba(${200 + v},${150 + v * 0.7},${120 + v * 0.5},${0.12})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 1.5, 1);
+  }
+  for (let i = 0; i < 12; i++) {
+    ctx.fillStyle = `rgba(180,80,70,${0.03 + Math.random() * 0.04})`;
+    ctx.beginPath(); ctx.ellipse(Math.random() * 256, Math.random() * 256, 20 + Math.random() * 40, 12 + Math.random() * 20, Math.random(), 0, 7); ctx.fill();
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshPhysicalMaterial({
+    color: skinColor, map, roughness: 0.46, metalness: 0,
+    sheen: 0.55, sheenRoughness: 0.42, sheenColor: new THREE.Color(0xe8a090),
+    clearcoat: 0.1, clearcoatRoughness: 0.45,
+    envMapIntensity: 0.3,
+  });
+}
+function makeClothMat(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#' + new THREE.Color(color).getHexString();
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  for (let i = 0; i < 32; i++) { ctx.beginPath(); ctx.moveTo(i * 4, 0); ctx.lineTo(i * 4, 128); ctx.stroke(); }
+  for (let i = 0; i < 16; i++) { ctx.beginPath(); ctx.moveTo(0, i * 8); ctx.lineTo(128, i * 8); ctx.stroke(); }
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 1);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshPhysicalMaterial({
+    color, map, roughness: 0.62, metalness: 0.04, sheen: 0.25, sheenRoughness: 0.7,
+    sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.2),
+  });
+}
+function torsoGeometry() {
+  const pts = [
+    new THREE.Vector2(0.04, -0.76),
+    new THREE.Vector2(0.2, -0.75),
+    new THREE.Vector2(0.34, -0.66),
+    new THREE.Vector2(0.44, -0.5),
+    new THREE.Vector2(0.55, -0.26),
+    new THREE.Vector2(0.63, -0.02),
+    new THREE.Vector2(0.60, 0.16),
+    new THREE.Vector2(0.52, 0.34),
+    new THREE.Vector2(0.50, 0.5),
+    new THREE.Vector2(0.47, 0.64),
+    new THREE.Vector2(0.34, 0.76),
+    new THREE.Vector2(0.2, 0.86),
+    new THREE.Vector2(0.16, 0.98),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 36);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), z = pos.getZ(i);
+    const belly = Math.exp(-((y + 0.04) ** 2) / 0.2) * 0.09;
+    pos.setZ(i, z + belly * (z >= -0.05 ? 1.35 : 0.35));
+    if (y > 0.4 && y < 0.7) {
+      const pec = Math.exp(-((y - 0.52) ** 2) / 0.03) * 0.03;
+      pos.setZ(i, pos.getZ(i) + pec * (z > 0 ? 1 : 0));
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+function makeHand(skin) {
+  const g = new THREE.Group();
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), skin);
+  palm.scale.set(1.05, 0.7, 1.35); palm.castShadow = true; g.add(palm);
+  const fingers = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.09, 4, 8), skin);
+  fingers.rotation.x = Math.PI / 2; fingers.position.set(0, -0.01, 0.1); fingers.castShadow = true; g.add(fingers);
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.05, 3, 8), skin);
+  thumb.position.set(0.05, 0.0, 0.03); thumb.rotation.z = -0.8; thumb.rotation.x = 0.4; thumb.castShadow = true; g.add(thumb);
+  return g;
+}
+function makeFoot(skin) {
+  const g = new THREE.Group();
+  const sole = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.055, 0.28), skin);
+  sole.castShadow = true; sole.receiveShadow = true; g.add(sole);
+  const toes = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), skin);
+  toes.scale.set(1.15, 0.7, 1.0); toes.position.set(0, -0.005, 0.12); toes.castShadow = true; g.add(toes);
+  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), skin);
+  heel.scale.set(1.1, 0.85, 0.9); heel.position.set(0, 0.0, -0.12); g.add(heel);
+  const instep = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), skin);
+  instep.scale.set(1.05, 0.7, 1.3); instep.position.set(0, 0.03, 0.02); g.add(instep);
+  return g;
 }
 function placeLimb(mesh, a, b) {
   tA.subVectors(b, a);
@@ -50,54 +145,86 @@ export class Rikishi {
   }
 
   buildMesh(scene, mawashiColor, skinColor) {
-    const skin = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.55, metalness: 0.0 });
-    const mawashi = new THREE.MeshStandardMaterial({ color: mawashiColor, roughness: 0.6, metalness: 0.15 });
-    const hair = new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 0.35 });
+    const skin = makeSkinMat(skinColor);
+    const mawashi = makeClothMat(mawashiColor);
+    const hair = new THREE.MeshPhysicalMaterial({ color: 0x0c0a09, roughness: 0.32, metalness: 0.02, sheen: 0.2, sheenColor: 0x222222 });
     this.skinMat = skin; this.baseSkin = new THREE.Color(skinColor); this.redSkin = new THREE.Color(0xe0806a);
     const g = new THREE.Group();
     const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) => {
       const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz);
       m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
     };
-    add(new THREE.SphereGeometry(0.58, 32, 24), skin, 0, -0.02, 0.08, 1.0, 0.95, 0.95); // 腹
-    add(new THREE.SphereGeometry(0.46, 28, 20), skin, 0, 0.5, 0.0, 1.12, 0.9, 0.85);   // 胸
-    add(new THREE.SphereGeometry(0.2, 16, 12), skin, -0.17, 0.55, 0.3, 1, 0.75, 0.6);   // 胸筋
-    add(new THREE.SphereGeometry(0.2, 16, 12), skin, 0.17, 0.55, 0.3, 1, 0.75, 0.6);
-    add(new THREE.SphereGeometry(0.24, 16, 12), skin, -0.42, 0.68, 0, 1, 0.9, 1);      // 肩
-    add(new THREE.SphereGeometry(0.24, 16, 12), skin, 0.42, 0.68, 0, 1, 0.9, 1);
-    add(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 14), skin, 0, 0.86, 0.03);          // 首
-    const head = add(new THREE.SphereGeometry(0.2, 24, 18), skin, 0, 1.03, 0.07, 0.95, 1.05, 1);
-    add(new THREE.SphereGeometry(0.205, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hair, 0, 1.05, 0.05, 0.98, 1.0, 1.02).rotation.x = -0.35;
-    add(new THREE.SphereGeometry(0.075, 12, 8), hair, 0, 1.24, -0.02, 0.8, 0.5, 1.6); // 髷
-    add(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0x111111 }), -0.07, 1.06, 0.25);
-    add(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0x111111 }), 0.07, 1.06, 0.25);
-    // まわし
-    add(new THREE.CylinderGeometry(0.56, 0.6, 0.3, 32), mawashi, 0, -0.27, 0.05);
-    add(new THREE.BoxGeometry(0.34, 0.42, 0.1), mawashi, 0, -0.5, 0.56);   // 前袋
-    add(new THREE.BoxGeometry(0.22, 0.24, 0.16), mawashi, 0, -0.18, -0.55); // 後ろの結び目
-    add(new THREE.BoxGeometry(0.12, 0.55, 0.08), mawashi, 0, -0.55, -0.48);
-    const sagari = new THREE.MeshStandardMaterial({ color: mawashiColor, roughness: 0.7 });
-    for (let i = 0; i < 9; i++) {
-      const x = -0.28 + i * 0.07;
-      add(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 5), sagari, x, -0.55, 0.62);
+    add(torsoGeometry(), skin, 0, 0, 0);
+    add(new THREE.SphereGeometry(0.2, 16, 12), skin, -0.16, 0.54, 0.32, 1.05, 0.72, 0.62);
+    add(new THREE.SphereGeometry(0.2, 16, 12), skin, 0.16, 0.54, 0.32, 1.05, 0.72, 0.62);
+    add(new THREE.SphereGeometry(0.24, 16, 12), skin, -0.4, 0.7, 0.02, 1.05, 0.95, 1.05);
+    add(new THREE.SphereGeometry(0.24, 16, 12), skin, 0.4, 0.7, 0.02, 1.05, 0.95, 1.05);
+    add(new THREE.CylinderGeometry(0.15, 0.19, 0.2, 16), skin, 0, 0.9, 0.04);
+    // 頭
+    const head = add(new THREE.SphereGeometry(0.195, 28, 22), skin, 0, 1.08, 0.07, 0.96, 1.08, 1.02);
+    add(new THREE.SphereGeometry(0.14, 16, 12), skin, 0, 0.98, 0.08, 1.15, 0.7, 1.05); // 顎
+    add(new THREE.SphereGeometry(0.04, 8, 6), skin, -0.175, 1.08, 0.04, 0.7, 1.1, 0.85); // 耳
+    add(new THREE.SphereGeometry(0.04, 8, 6), skin, 0.175, 1.08, 0.04, 0.7, 1.1, 0.85);
+    const brow = new THREE.MeshStandardMaterial({ color: 0x2a1c16, roughness: 0.7 });
+    add(new THREE.BoxGeometry(0.07, 0.015, 0.02), brow, -0.065, 1.13, 0.23).rotation.z = 0.12;
+    add(new THREE.BoxGeometry(0.07, 0.015, 0.02), brow, 0.065, 1.13, 0.23).rotation.z = -0.12;
+    const eyeW = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.35 });
+    const iris = new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.25 });
+    const pup = new THREE.MeshStandardMaterial({ color: 0x0a0806, roughness: 0.2 });
+    add(new THREE.SphereGeometry(0.028, 10, 8), eyeW, -0.062, 1.085, 0.235, 1, 0.85, 0.7);
+    add(new THREE.SphereGeometry(0.028, 10, 8), eyeW, 0.062, 1.085, 0.235, 1, 0.85, 0.7);
+    add(new THREE.SphereGeometry(0.016, 8, 6), iris, -0.062, 1.085, 0.252);
+    add(new THREE.SphereGeometry(0.016, 8, 6), iris, 0.062, 1.085, 0.252);
+    add(new THREE.SphereGeometry(0.008, 6, 5), pup, -0.062, 1.085, 0.262);
+    add(new THREE.SphereGeometry(0.008, 6, 5), pup, 0.062, 1.085, 0.262);
+    add(new THREE.SphereGeometry(0.032, 8, 6), skin, 0, 1.05, 0.25, 0.7, 0.7, 1.15); // 鼻
+    add(new THREE.SphereGeometry(0.018, 6, 5), new THREE.MeshStandardMaterial({ color: 0xb07070, roughness: 0.5 }), 0, 1.015, 0.248, 1.5, 0.45, 0.7); // 口
+    // 丁髭
+    const hige = new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.7 });
+    add(new THREE.SphereGeometry(0.03, 8, 6), hige, -0.028, 1.028, 0.246, 1.35, 0.35, 0.7);
+    add(new THREE.SphereGeometry(0.03, 8, 6), hige, 0.028, 1.028, 0.246, 1.35, 0.35, 0.7);
+    add(new THREE.SphereGeometry(0.02, 6, 5), hige, 0, 0.995, 0.22, 0.9, 0.4, 0.7);
+    // 大銀杏
+    add(new THREE.SphereGeometry(0.2, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 1.1, 0.05, 1.05, 0.95, 1.08).rotation.x = -0.55;
+    add(new THREE.SphereGeometry(0.09, 14, 10), hair, 0, 1.26, -0.01, 1.05, 0.7, 1.0);
+    const icho = add(new THREE.SphereGeometry(0.13, 16, 12), hair, 0, 1.32, -0.04, 1.25, 0.38, 0.9);
+    icho.rotation.x = 0.35;
+    add(new THREE.SphereGeometry(0.04, 10, 8), hair, 0, 1.24, 0.09, 1.15, 0.65, 0.9);
+    // まわし（帯＋前袋＋後ろの結び＋さがり）
+    const belt = add(new THREE.TorusGeometry(0.56, 0.13, 14, 36, Math.PI * 1.85), mawashi, 0, -0.26, 0.06);
+    belt.rotation.x = Math.PI / 2; belt.rotation.z = 0.08;
+    add(new THREE.CylinderGeometry(0.58, 0.6, 0.26, 28), mawashi, 0, -0.28, 0.05);
+    const flap = add(new THREE.BoxGeometry(0.32, 0.46, 0.08), mawashi, 0, -0.52, 0.58);
+    flap.geometry.translate(0, -0.05, 0);
+    add(new THREE.SphereGeometry(0.12, 10, 8), mawashi, 0, -0.16, -0.56, 1.1, 0.85, 0.9);
+    add(new THREE.BoxGeometry(0.1, 0.22, 0.12), mawashi, -0.08, -0.22, -0.52).rotation.z = 0.5;
+    add(new THREE.BoxGeometry(0.1, 0.22, 0.12), mawashi, 0.08, -0.22, -0.52).rotation.z = -0.5;
+    add(new THREE.BoxGeometry(0.1, 0.5, 0.07), mawashi, 0, -0.52, -0.5);
+    const sagari = new THREE.MeshPhysicalMaterial({ color: mawashiColor, roughness: 0.7, sheen: 0.15 });
+    for (let i = 0; i < 13; i++) {
+      const x = -0.3 + i * 0.05;
+      add(new THREE.CylinderGeometry(0.01, 0.008, 0.46, 6), sagari, x, -0.58, 0.64);
     }
     this.headMesh = head;
-    // 脚と腕 (毎フレーム配置)
     this.limbs = {
-      thighL: limbMesh(skin, 0.2, 0.23), thighR: limbMesh(skin, 0.2, 0.23),
-      shinL: limbMesh(skin, 0.12, 0.17), shinR: limbMesh(skin, 0.12, 0.17),
-      uarmL: limbMesh(skin, 0.11, 0.14), uarmR: limbMesh(skin, 0.11, 0.14),
-      farmL: limbMesh(skin, 0.08, 0.1), farmR: limbMesh(skin, 0.08, 0.1),
+      thighL: limbMesh(skin, 0.16, 0.26, 0.04), thighR: limbMesh(skin, 0.16, 0.26, 0.04),
+      shinL: limbMesh(skin, 0.1, 0.155, 0.025), shinR: limbMesh(skin, 0.1, 0.155, 0.025),
+      uarmL: limbMesh(skin, 0.1, 0.15, 0.02), uarmR: limbMesh(skin, 0.1, 0.15, 0.02),
+      farmL: limbMesh(skin, 0.075, 0.1, 0.01), farmR: limbMesh(skin, 0.075, 0.1, 0.01),
     };
     for (const k in this.limbs) g.add(this.limbs[k]);
-    this.kneeL = add(new THREE.SphereGeometry(0.15, 12, 10), skin, 0, 0, 0);
-    this.kneeR = add(new THREE.SphereGeometry(0.15, 12, 10), skin, 0, 0, 0);
-    this.footL = add(new THREE.BoxGeometry(0.15, 0.08, 0.3), skin, 0, 0, 0);
-    this.footR = add(new THREE.BoxGeometry(0.15, 0.08, 0.3), skin, 0, 0, 0);
-    this.handL = add(new THREE.SphereGeometry(0.095, 12, 10), skin, 0, 0, 0, 1, 0.8, 1.2);
-    this.handR = add(new THREE.SphereGeometry(0.095, 12, 10), skin, 0, 0, 0, 1, 0.8, 1.2);
-    this.elbowL = add(new THREE.SphereGeometry(0.11, 10, 8), skin, 0, 0, 0);
-    this.elbowR = add(new THREE.SphereGeometry(0.11, 10, 8), skin, 0, 0, 0);
+    this.kneeL = add(new THREE.SphereGeometry(0.155, 14, 12), skin, 0, 0, 0);
+    this.kneeR = add(new THREE.SphereGeometry(0.155, 14, 12), skin, 0, 0, 0);
+    this.hipCapL = add(new THREE.SphereGeometry(0.14, 12, 10), skin, -0.22, -0.5, 0.02);
+    this.hipCapR = add(new THREE.SphereGeometry(0.14, 12, 10), skin, 0.22, -0.5, 0.02);
+    this.footL = makeFoot(skin); this.footR = makeFoot(skin);
+    this.footR.scale.x = -1;
+    g.add(this.footL, this.footR);
+    this.handL = makeHand(skin); this.handR = makeHand(skin);
+    this.handR.scale.x = -1;
+    g.add(this.handL, this.handR);
+    this.elbowL = add(new THREE.SphereGeometry(0.1, 12, 10), skin, 0, 0, 0);
+    this.elbowR = add(new THREE.SphereGeometry(0.1, 12, 10), skin, 0, 0, 0);
     this.group = g;
     scene.add(g);
     this.handPos = [new THREE.Vector3(-0.55, 0, 0.3), new THREE.Vector3(0.55, 0, 0.3)];
@@ -129,7 +256,7 @@ export class Rikishi {
     this.overcommit = 0;
     this.fallTime = 0; this.fallDir = new THREE.Vector3();
     this.touched = false;
-    this.edgeMsgCool = 0; this.drive = 0; this.surge = 1; this.surgeSeed = Math.random() * 6.28; this.surgePhase = Math.random() * 6.28;
+    this.edgeMsgCool = 0; this.drive = 0; this.surge = 1; this.hitFlash = 0; this._impact = 0; this.visualLean = 0; this._driveHeld = false; this.surgeSeed = Math.random() * 6.28; this.surgePhase = Math.random() * 6.28;
     this.lastPos = new THREE.Vector3(x, 0, z);
     const fw = this.fwd();
     const right = new THREE.Vector3(fw.z, 0, -fw.x);
@@ -144,7 +271,7 @@ export class Rikishi {
   vel() { return new THREE.Vector3(this.body.velocity.x, 0, this.body.velocity.z); }
 
   // ---------- 技 ----------
-  hit(type, by, extra = {}) { this.lastHit = { type, by, t: performance.now() / 1000, ...extra }; }
+  hit(type, by, extra = {}) { this.lastHit = { type, by, t: performance.now() / 1000, ...extra }; this.hitFlash = 0.3; if (by && by !== this) this._impact = 0.22; }
 
   tsuppari(opp, game) {
     if (this.state !== 'stand' || this.crouch || this.cool.tsuppari > 0 || this.stamina < 4) return;
@@ -163,6 +290,7 @@ export class Rikishi {
       opp.balance -= 11 * resist * (1.2 - opp.stamina / 250);
       opp.stamina -= 2;
       opp.hit('tsuppari', this);
+      game.impact?.(0.2); game.pop?.('突っ張り');
       this.body.velocity.x -= to.x * 0.25; this.body.velocity.z -= to.z * 0.25;
       if (opp.gripTarget === this && Math.random() < 0.3) { opp.removeGrip(); game.event('まわしを切った！'); }
       game.sfx('slap');
@@ -182,7 +310,8 @@ export class Rikishi {
       this.world.addConstraint(this.gripConstraint);
       this.stamina -= 3;
       game.event(opp.gripTarget === this ? 'がっぷり四つ！' : `${this.shikona} まわしを取った！`);
-      game.sfx('grip');
+      game.pop?.(opp.gripTarget === this ? 'がっぷり四つ' : '組んだ');
+      game.sfx('grip'); game.impact?.(0.08);
     } else {
       game.event(`${this.shikona} 差し手を阻まれた`);
     }
@@ -207,7 +336,7 @@ export class Rikishi {
         opp.balance = -1;
         opp.fallDir.copy(side).addScaledVector(to, 0.3).normalize();
         game.event(`${name}！`);
-        game.sfx('throw');
+        game.pop?.(name); game.sfx('throw'); game.impact?.(0.35);
       } else {
         opp.body.velocity.x += side.x * 0.8; opp.body.velocity.z += side.z * 0.8;
         opp.balance -= 14;
@@ -231,7 +360,7 @@ export class Rikishi {
         opp.hit('hataki', this);
         opp.fallDir.copy(to).negate();
         game.event('はたいた！');
-        game.sfx('slap');
+        game.pop?.('はたき込み'); game.sfx('slap'); game.impact?.(0.28);
       } else {
         this.balance -= 12;
         game.event(`${this.shikona} 引いてしまった`);
@@ -269,7 +398,7 @@ export class Rikishi {
     to.normalize();
     const want = Math.atan2(to.x, to.z);
     const dy = angDiff(this.yaw, want);
-    this.yaw += clamp(dy, -3.2 * dt, 3.2 * dt);
+    this.yaw += clamp(dy, -4.2 * dt, 4.2 * dt);
     b.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), this.yaw);
     const fw = this.fwd();
 
@@ -288,19 +417,27 @@ export class Rikishi {
       // 推進力
       const stam = 0.45 + 0.55 * clamp(this.stamina / 100, 0, 1);
       const bal = 0.55 + 0.45 * clamp(this.balance / 100, 0, 1);
-      let P = 2700 * stam * bal * (low ? 0.88 : 1);
+      let P = 3300 * stam * bal * (low ? 0.88 : 1);
       const towardOpp = inp.dot(to);
       if (this.gripTarget && towardOpp > 0.3) P *= 1.35;           // 寄り
       if (contact && towardOpp > 0.3 && this.h < opp.h - 0.08) P *= 1.18; // 低い方が有利
       P *= this.surge;
       b.force.x += inp.x * P; b.force.z += inp.z * P;
       this.drive = Math.max(0, towardOpp) * P;
+      // Space / 寄りボタン: 相手方向への押し込み
+      if (c.drive) {
+        const dp = 2600 * stam * bal;
+        b.force.x += to.x * dp; b.force.z += to.z * dp;
+        this.drive += dp;
+        this.stamina -= 18 * dt;
+        this.visualLean += (0.18 - this.visualLean) * Math.min(1, dt * 8);
+      } else this.visualLean += (0 - this.visualLean) * Math.min(1, dt * 6);
       // 地面の摩擦 (踏ん張り)
       let mu = 0.75 * (low ? 1.4 : 1) * (edge ? 1.45 : 1);
       const fricMax = mu * this.mass * GRAV;
       if (speed > 1e-4) {
         const cosv = il < 0.1 ? -1 : inp.dot(v) / (speed * Math.max(il, 1e-3));
-        const k = il < 0.1 ? 1.0 : (cosv < -0.3 ? 0.55 : 0.2); // 踏ん張り / 押し返し / 前進
+        const k = il < 0.1 ? 1.0 : (cosv < -0.3 ? 0.5 : 0.1); // 踏ん張り / 押し返し / 前進（加速を機敏に）
         const fm = Math.min(fricMax * k, this.mass * speed / dt);
         b.force.x -= v.x / speed * fm; b.force.z -= v.z / speed * fm;
       }
@@ -323,7 +460,7 @@ export class Rikishi {
       // 圧力: 相手の押す力が自分より強いとバランスを削られる
       if (contact) {
         const diff = (opp.drive || 0) - (this.drive || 0) * 0.9;
-        if (diff > 0) loss += diff / 2700 * 26 * (low ? 0.7 : 1) * (this.h > opp.h + 0.1 ? 1.4 : 1);
+        if (diff > 0) loss += diff / 3300 * 26 * (low ? 0.7 : 1) * (this.h > opp.h + 0.1 ? 1.4 : 1);
       }
       // 前のめり (相手がいなくなって空振り)
       if (inp.dot(fw) > 0.5 && !contact && this.lostContact < 0.6 && speed > 1.3 && v.dot(fw) > 0.9) {
@@ -343,7 +480,8 @@ export class Rikishi {
       b.velocity.x *= 0.8; b.velocity.z *= 0.8;
     }
     // 速度上限
-    if (speed > 3.6) { b.velocity.x *= 3.6 / speed; b.velocity.z *= 3.6 / speed; }
+    const vmax = c.drive ? 4.3 : 4.0;
+    if (speed > vmax) { b.velocity.x *= vmax / speed; b.velocity.z *= vmax / speed; }
 
     this.updateFeet(dt);
 
@@ -366,7 +504,7 @@ export class Rikishi {
         f.t += dt / 0.17;
         const k = Math.min(1, f.t);
         f.pos.lerpVectors(f.from, f.to, k);
-        f.lift = Math.sin(k * Math.PI) * 0.12;
+        f.lift = Math.sin(k * Math.PI) * ((this.ctrl.low || this.crouch) ? 0.035 : 0.08);
         if (k >= 1) { f.stepping = false; f.lift = 0; }
         continue;
       }
@@ -431,14 +569,15 @@ export class Rikishi {
     const b = this.body, g = this.group;
     g.position.set(b.position.x, b.position.y, b.position.z);
     g.quaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+    const lean = (this.visualLean || 0) + this.thrust * 0.1;
+    if (lean) g.rotateX(lean);
     g.updateMatrixWorld(true);
     const L = this.limbs;
     const h = this.h;
-    // 足 (ローカル)
     if (this.state === 'stand') {
       for (let i = 0; i < 2; i++) {
         const f = this.feet[i];
-        tB.set(f.pos.x, TOP + f.lift + 0.04, f.pos.z);
+        tB.set(f.pos.x, TOP + f.lift + 0.035, f.pos.z);
         this.footLocal[i].copy(g.worldToLocal(tB.clone()));
       }
     }
@@ -450,35 +589,45 @@ export class Rikishi {
     placeLimb(L.thighL, hipL, kneeL); placeLimb(L.thighR, hipR, kneeR);
     placeLimb(L.shinL, kneeL, fl); placeLimb(L.shinR, kneeR, fr);
     this.kneeL.position.copy(kneeL); this.kneeR.position.copy(kneeR);
-    this.footL.position.copy(fl).y -= 0.0; this.footR.position.copy(fr);
-    this.footL.position.z += 0.06; this.footR.position.z += 0.06;
-    this.footL.rotation.y = 0.35; this.footR.rotation.y = -0.35;
+    this.hipCapL.position.copy(hipL); this.hipCapR.position.copy(hipR);
+    this.footL.position.copy(fl); this.footR.position.copy(fr);
+    this.footL.position.z += 0.05; this.footR.position.z += 0.05;
+    this.footL.rotation.set(0, 0.15, 0); this.footR.rotation.set(0, -0.15, 0);
 
-    // 腕
     const targets = [new THREE.Vector3(), new THREE.Vector3()];
     for (let i = 0; i < 2; i++) {
-      const s = i === 0 ? -1 : 1;
-      if (this.state !== 'stand') targets[i].set(s * 0.75, 0.3, 0.45);
-      else if (this.crouch) targets[i].set(s * 0.3, -h + 0.08, 0.55);
+      const si = i === 0 ? -1 : 1;
+      if (this.state !== 'stand') targets[i].set(si * 0.75, 0.3, 0.45);
+      else if (this.crouch) targets[i].set(si * 0.22, -h + 0.02, 0.62);
       else if (this.gripTarget) {
-        const ext = Math.min(1.1, opp.pos().distanceTo(this.pos()) - 0.2);
-        targets[i].set(s * 0.42, -0.2, ext);
+        const ext = Math.min(1.05, opp.pos().distanceTo(this.pos()) - 0.18);
+        targets[i].set(si * 0.2, -0.28, ext);
       } else if (this.thrust > 0 && i === this.thrustHand) {
         const k = Math.sin(this.thrust * Math.PI);
-        targets[i].set(s * 0.25, 0.55, 0.45 + 0.75 * k);
-      } else if (this.ctrl.low) targets[i].set(s * 0.45, 0.05, 0.6);
-      else targets[i].set(s * 0.5, 0.15, 0.55);
-      this.handPos[i].lerp(targets[i], Math.min(1, dt * 14));
-      const sh = new THREE.Vector3(s * 0.46, 0.66, 0.0);
+        targets[i].set(si * 0.18, 0.5, 0.4 + 0.85 * k);
+      } else if (this.ctrl.drive) targets[i].set(si * 0.28, 0.05, 0.7);
+      else if (this.ctrl.low) targets[i].set(si * 0.42, 0.02, 0.62);
+      else targets[i].set(si * 0.48, 0.12, 0.55);
+      this.handPos[i].lerp(targets[i], Math.min(1, dt * 16));
+      const sh = new THREE.Vector3(si * 0.44, 0.68, 0.04);
       const hand = this.handPos[i];
-      const el = sh.clone().lerp(hand, 0.5).add(new THREE.Vector3(s * 0.18, -0.18, -0.05));
+      const el = sh.clone().lerp(hand, 0.5).add(new THREE.Vector3(si * 0.16, -0.16, -0.04));
       placeLimb(i === 0 ? L.uarmL : L.uarmR, sh, el);
       placeLimb(i === 0 ? L.farmL : L.farmR, el, hand);
       (i === 0 ? this.elbowL : this.elbowR).position.copy(el);
-      (i === 0 ? this.handL : this.handR).position.copy(hand);
+      const hg = i === 0 ? this.handL : this.handR;
+      hg.position.copy(hand);
+      const dir = hand.clone().sub(el); if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+      hg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.normalize());
     }
-    // 疲れると赤くなる
     const flush = 1 - this.stamina / 100;
     this.skinMat.color.copy(this.baseSkin).lerp(this.redSkin, flush * 0.7);
+    this.skinMat.clearcoat = 0.1 + flush * 0.35;
+    this.skinMat.roughness = 0.46 - flush * 0.14;
+    if (this.hitFlash > 0) {
+      this.hitFlash = Math.max(0, this.hitFlash - dt);
+      const f = this.hitFlash / 0.3;
+      this.skinMat.emissive.setRGB(0.55 * f, 0.12 * f, 0.04 * f);
+    } else this.skinMat.emissive.setRGB(0, 0, 0);
   }
 }

@@ -26,7 +26,7 @@ export class CpuAI {
       c.low = false;
       return acts;
     }
-    if (phase !== 'bout' || me.state !== 'stand' || opp.state !== 'stand') { c.x = 0; c.z = 0; return acts; }
+    if (phase !== 'bout' || me.state !== 'stand' || opp.state !== 'stand') { c.x = 0; c.z = 0; c.drive = false; return acts; }
     let dir = to.clone();
     const myR = p.length();
     const center = myR > 0.01 ? p.clone().multiplyScalar(-1 / myR) : to.clone();
@@ -46,6 +46,7 @@ export class CpuAI {
     const wob = Math.sin(performance.now() / 700 + this.circle) * 0.15;
     dir.add(new THREE.Vector3(-to.z, 0, to.x).multiplyScalar(wob)).normalize();
     c.x = dir.x; c.z = dir.z; c.low = low;
+    c.drive = !!(me.gripTarget && me.stamina > 22 && (opp.balance < 65 || myR > RING_R - 1.0));
 
     this.think -= dt;
     if (this.think <= 0) {

@@ -58,10 +58,14 @@
   .dpad-arm.r { top: 50%; right: 0; width: 64px; height: 56px; margin-top: -28px; border-radius: 6px 12px 12px 6px; }
   .dpad-c { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(36,22,12,.95); border: 2px solid rgba(240,215,170,.5); pointer-events: none; z-index: 1; box-shadow: inset 0 0 8px rgba(0,0,0,.45); }
   #dpad.press-u .dpad-arm.u, #dpad.press-d .dpad-arm.d, #dpad.press-l .dpad-arm.l, #dpad.press-r .dpad-arm.r { background: rgba(240,215,170,.9); color: #2a1a0a; box-shadow: 0 0 14px rgba(240,215,170,.5); }
-  #btns { position: absolute; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 14px); width: 230px; height: 210px; pointer-events: none; }
+  #btns { position: absolute; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 14px); width: 230px; height: 250px; pointer-events: none; }
   .tb { position: absolute; width: 78px; height: 78px; border-radius: 50%; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: var(--mincho); font-weight: 700; font-size: 17px; color: #fff3dc; border: 2px solid rgba(240,215,170,.75); box-shadow: 0 3px 8px rgba(0,0,0,.5); line-height: 1.1; }
   .tb small { font-size: 10px; font-weight: 400; opacity: .8; font-family: var(--gothic); }
   .tb.down { transform: scale(.9); filter: brightness(1.35); }
+  .tb.cooling { }
+  .tb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(rgba(0,0,0,.5) calc(var(--cool, 0) * 360deg), transparent 0); opacity: 0; }
+  .tb.cooling::after { opacity: 1; }
+  #bP { right: 0; bottom: 150px; background: rgba(150,95,22,.88); }
   #bJ { right: 0; bottom: 58px; background: rgba(150,40,40,.8); }
   #bK { right: 88px; bottom: 0; background: rgba(40,90,140,.8); }
   #bL { right: 88px; bottom: 118px; background: rgba(120,80,30,.85); }
@@ -80,6 +84,19 @@
   body.touch .card h1 { font-size: 40px; }
   body.touch .kimarite { font-size: 52px; }
   body.touch button { font-size: 22px; padding: 14px 30px; min-height: 52px; touch-action: manipulation; }
+    #pops { position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%); pointer-events: none; text-align: center; z-index: 6; }
+  .pop { font-family: var(--mincho); font-weight: 900; font-size: clamp(22px, 4vw, 40px); color: #fff4d8; text-shadow: 0 0 12px rgba(0,0,0,.8), 0 2px 0 #6d1f1f; letter-spacing: .12em; animation: popf .7s ease-out forwards; }
+  @keyframes popf { 0% { opacity: 0; transform: scale(.7); } 20% { opacity: 1; transform: scale(1.08); } 100% { opacity: 0; transform: translateY(-28px) scale(1); } }
+  #keyGuide { display: none; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(20,12,6,.72); border: 1px solid rgba(214,180,120,.4); border-radius: 6px; padding: 6px 10px; font-size: 12px; white-space: nowrap; gap: 8px; align-items: center; }
+  #keyGuide.on { display: flex; }
+  body.touch #keyGuide { display: none !important; }
+  #keyGuide .kg { position: relative; padding: 2px 6px; border-radius: 3px; overflow: hidden; }
+  #keyGuide .kg.cooling { opacity: .7; }
+  #keyGuide .kg.held, #keyGuide .kg.cooling { background: rgba(180,120,40,.25); }
+  #keyGuide .kg::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--cool, 0) * 100%); background: rgba(0,0,0,.35); }
+  #kg2 { display: none; border-left: 1px solid rgba(214,180,120,.3); padding-left: 10px; }
+  #keyGuide.p2 #kg2 { display: inline; }
+  #keyGuide.on + #help { display: none; }
   #rotateHint { position: fixed; left: 0; right: 0; bottom: 38%; text-align: center; font-size: 14px; opacity: .85; display: none; pointer-events: none; z-index: 6; }
   @media (orientation: portrait) { body.touch #rotateHint.on { display: block; } body.touch .panel { width: 40vw; } body.touch .panel .lbl { display: none; } body.touch #score { top: calc(env(safe-area-inset-top) + 92px); } body.touch #btns { transform: scale(.85); transform-origin: right bottom; } body.touch #dpad { transform: scale(.9); transform-origin: left bottom; } }
   @media (max-height: 420px) { body.touch .panel .lbl { display: none; } }
@@ -98,9 +115,10 @@
     <div class="dpad-c"></div>
   </div>
   <div id="btns">
-    <div class="tb" id="bJ" data-act="tsuppari">突っ張り<small>J</small></div>
-    <div class="tb" id="bK" data-act="grip">組む<small>K</small></div>
+    <div class="tb" id="bJ" data-act="tsuppari">突っ張り<small>A</small></div>
+    <div class="tb" id="bK" data-act="grip">組む<small>S</small></div>
     <div class="tb" id="bL" data-act="waza">投げ<small>はたき</small></div>
+    <div class="tb" id="bP" data-act="drive">寄り<small>押し込み</small></div>
     <div class="tb" id="bS">低く<small>長押し</small></div>
   </div>
 </div>
@@ -121,6 +139,11 @@
   <div id="score">東 0 − 0 西</div>
   <div id="call"></div>
   <div id="events"></div>
+  <div id="pops"></div>
+  <div id="keyGuide">
+    <span id="kg1"><kbd>↑←↓→</kbd> 移動　<span class="kg" data-act="tsuppari"><kbd>A</kbd> 突っ張り</span>　<span class="kg" data-act="grip"><kbd>S</kbd> 組む</span>　<span class="kg" data-act="waza"><kbd>D</kbd> 投げ</span>　<span class="kg" data-act="low"><kbd>F</kbd> 低く</span>　<span class="kg" data-act="drive"><kbd>Space</kbd> 寄り</span></span>
+    <span id="kg2">西 <kbd>IJKL</kbd>　<kbd>U</kbd>突っ張り　<kbd>O</kbd>組む　<kbd>P</kbd>投げ　<kbd>;</kbd>低く　<kbd>Enter</kbd>寄り</span>
+  </div>
   <div id="help"></div>
 </div>
 
@@ -131,11 +154,11 @@
     <button data-mode="cpu">一人で取る（対 CPU）</button>
     <button data-mode="2p" class="desktop-only">二人で取る</button>
     <button data-mode="auto" class="sub">観戦（CPU 同士）</button>
-    <div class="controls touch-only">左の十字キーで移動（斜めも可）／ 右のボタンで技<br>「はっけよい！」で前に倒して立ち合い。<br>相手を俵の外に出すか、土につけたら勝ち。</div>
+    <div class="controls touch-only">左の十字キーで移動（斜めも可）／ 右のボタンで技<br>「寄り」を長押しで押し込み。「はっけよい！」で前か寄りで立ち合い。<br>相手を俵の外に出すか、土につけたら勝ち。</div>
     <div class="controls desktop-only">
-      <b>東（1P）</b>：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> または <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>J</kbd> 突っ張り ／ <kbd>K</kbd> 組む・離す ／ <kbd>L</kbd> 投げ（組み時）・はたき ／ <kbd>Shift</kbd> 低い構え<br>
-      <b>西（2P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動（2人プレイ時は西専用）／ <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>（テンキー）または <kbd>,</kbd><kbd>.</kbd><kbd>/</kbd> 技 ／ テンキー<kbd>0</kbd> または 右<kbd>Shift</kbd> 低い構え<br>
-      立ち合い：「はっけよい」の後に前へ入力で立つ。遅れると不利。<br>
+      <b>東（1P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>A</kbd> 突っ張り ／ <kbd>S</kbd> 組む・離す ／ <kbd>D</kbd> 投げ（組み時）・はたき ／ <kbd>F</kbd> 低く構える ／ <kbd>Space</kbd> 立ち合い・寄り（押し込み）<br>
+      <b>西（2P）</b>：<kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd>（またはテンキー<kbd>8</kbd><kbd>4</kbd><kbd>6</kbd><kbd>2</kbd>）移動 ／ <kbd>U</kbd> 突っ張り ／ <kbd>O</kbd> 組む ／ <kbd>P</kbd> 投げ・はたき ／ <kbd>;</kbd> または右<kbd>Shift</kbd>・テンキー<kbd>0</kbd> 低く ／ <kbd>Enter</kbd> 寄り<br>
+      立ち合い：「はっけよい」の後に前へ進むか <kbd>Space</kbd> で立つ。遅れると不利。<br>
       勝ち：相手の足を俵の外に出す／足の裏以外を土につける。<br>
       <kbd>R</kbd> もう一番　<kbd>Esc</kbd> タイトル　<kbd>V</kbd> 実況音声 ON/OFF
     </div>

@@ -18,18 +18,28 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x140d08);
-scene.fog = new THREE.Fog(0x140d08, 14, 34);
+scene.fog = new THREE.Fog(0x140d08, 16, 42);
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 5, 10);
-if (camera.aspect < 1) { camera.fov = 62; camera.updateProjectionMatrix(); }
+function applyCameraFraming() {
+  camera.aspect = innerWidth / innerHeight;
+  if (IS_TOUCH && camera.aspect > 1.15) camera.fov = 34;
+  else if (camera.aspect < 1) camera.fov = 48;
+  else camera.fov = 36;
+  if (IS_TOUCH && camera.aspect > 1.15) {
+    const lift = Math.round(innerHeight * 0.08);
+    camera.setViewOffset(innerWidth, innerHeight, 0, -lift, innerWidth, innerHeight);
+  } else if (camera.view) camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+camera.position.set(0, 3.2, 6);
+applyCameraFraming();
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
-  camera.fov = camera.aspect < 1 ? 62 : 42; camera.updateProjectionMatrix();
+  applyCameraFraming();
 });
 
 // ---------- 物理 ----------
@@ -51,24 +61,33 @@ const rik = [east, west];
 // ---------- 入力 ----------
 const keys = new Set();
 const pending = [[], []];
-const P1 = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', low: ['ShiftLeft'], acts: { KeyJ: 'tsuppari', KeyK: 'grip', KeyL: 'waza' } };
-const P2 = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', low: ['ShiftRight', 'Numpad0'],
-  acts: { Numpad1: 'tsuppari', Numpad2: 'grip', Numpad3: 'waza', Comma: 'tsuppari', Period: 'grip', Slash: 'waza' } };
+const P1 = {
+  up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
+  low: ['KeyF'], drive: ['Space'],
+  acts: { KeyA: 'tsuppari', KeyS: 'grip', KeyD: 'waza' },
+};
+const P2 = {
+  up: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL',
+  alt: { up: ['Numpad8', 'Numpad7', 'Numpad9'], down: ['Numpad2', 'Numpad1', 'Numpad3'], left: ['Numpad4', 'Numpad7', 'Numpad1'], right: ['Numpad6', 'Numpad9', 'Numpad3'] },
+  low: ['ShiftRight', 'Numpad0', 'Semicolon'],
+  drive: ['Enter', 'NumpadEnter'],
+  acts: { KeyU: 'tsuppari', KeyO: 'grip', KeyP: 'waza', Numpad7: 'tsuppari', Numpad9: 'grip', Numpad3: 'waza', Comma: 'tsuppari', Period: 'grip', Slash: 'waza' },
+};
 addEventListener('keydown', e => {
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'].includes(e.code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash', 'Enter', 'NumpadEnter'].includes(e.code)) e.preventDefault();
   initAudio();
   if (e.repeat) { keys.add(e.code); return; }
   keys.add(e.code);
-  if (P1.acts[e.code]) pending[0].push(P1.acts[e.code]);
-  if (P2.acts[e.code] && game.mode === '2p') pending[1].push(P2.acts[e.code]);
+  if (P1.acts[e.code]) pending[0].push({ act: P1.acts[e.code], t: performance.now() });
+  if (P2.acts[e.code] && game.mode === '2p') pending[1].push({ act: P2.acts[e.code], t: performance.now() });
   if (e.code === 'KeyR' && (game.phase === 'result' || game.phase === 'bout')) startBout();
   if (e.code === 'Escape') toTitle();
   if (e.code === 'KeyV') { voiceOn = !voiceOn; event(voiceOn ? '実況音声 ON' : '実況音声 OFF'); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { if (document.hidden) keys.clear(); });
 // ---------- タッチ操作 ----------
-const touchIn = { x: 0, y: 0, low: false };
+const touchIn = { x: 0, y: 0, low: false, drive: false };
 (function setupTouch() {
   const pad = document.getElementById('dpad');
   let sid = null;
@@ -113,10 +132,12 @@ const touchIn = { x: 0, y: 0, low: false };
     b.addEventListener('pointerdown', e => {
       e.preventDefault(); initAudio(); b.classList.add('down');
       b.setPointerCapture(e.pointerId);
-      if (act) pending[0].push(act); else touchIn.low = true;
+      if (act === 'drive') touchIn.drive = true;
+      else if (act) pending[0].push({ act, t: performance.now() });
+      else touchIn.low = true;
       if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
     });
-    const up = () => { b.classList.remove('down'); if (!act) touchIn.low = false; };
+    const up = () => { b.classList.remove('down'); if (act === 'drive') touchIn.drive = false; else if (!act) touchIn.low = false; };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
   });
   // ページのスクロール・ズーム・ダブルタップ拡大を防ぐ
@@ -129,26 +150,45 @@ const touchIn = { x: 0, y: 0, low: false };
   document.addEventListener('contextmenu', stop);
 })();
 function updateTouchUi() {
-  const on = IS_TOUCH && game.mode !== 'auto' && ['shikiri', 'miatte', 'hakkeyoi', 'bout'].includes(game.phase);
+  const play = ['shikiri', 'miatte', 'hakkeyoi', 'bout'].includes(game.phase);
+  const on = IS_TOUCH && game.mode !== 'auto' && play;
   document.getElementById('touch').classList.toggle('on', on);
   document.getElementById('rotateHint').classList.toggle('on', IS_TOUCH && innerWidth < innerHeight && game.phase !== 'result');
+  const cool = { tsuppari: east.cool.tsuppari / 0.42, grip: east.cool.grip / 0.5, waza: east.cool.throw / 1.1 };
+  document.querySelectorAll('#btns .tb[data-act]').forEach(b => {
+    const a = b.dataset.act;
+    const v = Math.max(0, Math.min(1, cool[a] || 0));
+    b.style.setProperty('--cool', v);
+    b.classList.toggle('cooling', v > 0.02);
+  });
+  const kg = document.getElementById('keyGuide');
+  if (kg) {
+    kg.classList.toggle('on', !IS_TOUCH && play && game.mode !== 'auto');
+    kg.classList.toggle('p2', game.mode === '2p');
+    kg.querySelectorAll('[data-act]').forEach(el => {
+      const a = el.dataset.act;
+      const v = Math.max(0, Math.min(1, cool[a] || 0));
+      el.style.setProperty('--cool', v);
+      el.classList.toggle('cooling', v > 0.02);
+      el.classList.toggle('held', a === 'low' ? east.ctrl.low : a === 'drive' ? !!east.ctrl.drive : false);
+    });
+  }
+}
+function heldDir(map, which) {
+  if (keys.has(map[which])) return true;
+  return !!(map.alt && map.alt[which] && map.alt[which].some(k => keys.has(k)));
 }
 function readHuman(map, r) {
   let x = 0, z = 0;
-  if (keys.has(map.right)) x += 1; if (keys.has(map.left)) x -= 1;
-  if (keys.has(map.down)) z += 1; if (keys.has(map.up)) z -= 1;
-  // 1P対CPU（および観戦以外の1人プレイ）では矢印キーでも東を動かす。2Pでは西専用。
-  if (map === P1 && game.mode !== '2p') {
-    if (keys.has('ArrowRight')) x += 1; if (keys.has('ArrowLeft')) x -= 1;
-    if (keys.has('ArrowDown')) z += 1; if (keys.has('ArrowUp')) z -= 1;
-  }
+  if (heldDir(map, 'right')) x += 1; if (heldDir(map, 'left')) x -= 1;
+  if (heldDir(map, 'down')) z += 1; if (heldDir(map, 'up')) z -= 1;
   if (map === P1 && (touchIn.x || touchIn.y)) { x += touchIn.x; z += touchIn.y; }
-  // カメラ基準 (画面の右 = +X, 画面の奥 = -Z) をカメラの向きに合わせて回転
   const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
   const rgt = new THREE.Vector3(-f.z, 0, f.x);
   const d = rgt.multiplyScalar(x).addScaledVector(f, -z);
   r.ctrl.x = d.x; r.ctrl.z = d.z;
   r.ctrl.low = map.low.some(k => keys.has(k)) || (map === P1 && touchIn.low);
+  r.ctrl.drive = map.drive.some(k => keys.has(k)) || (map === P1 && touchIn.drive);
 }
 
 // ---------- 音 ----------
@@ -166,8 +206,8 @@ function sfx(kind) {
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, kind === 'fall' ? 2 : 4);
   const src = audio.createBufferSource(); src.buffer = buf;
   const flt = audio.createBiquadFilter(); flt.type = 'lowpass';
-  flt.frequency.value = kind === 'slap' ? 2600 : kind === 'fall' ? 500 : 1200;
-  const g = audio.createGain(); g.gain.value = kind === 'fall' ? 0.9 : 0.5;
+  flt.frequency.value = kind === 'slap' ? 2600 : kind === 'fall' ? 500 : kind === 'drive' ? 280 : 1200;
+  const g = audio.createGain(); g.gain.value = kind === 'fall' ? 0.9 : kind === 'drive' ? 0.35 : 0.5;
   src.connect(flt).connect(g).connect(audio.destination); src.start(t);
 }
 function say(text) {
@@ -194,6 +234,13 @@ function event(text) {
   setTimeout(() => el.remove(), 2300);
   while ($('events').children.length > 3) $('events').firstChild.remove();
 }
+function pop(text) {
+  const host = $('pops'); if (!host) return;
+  const el = document.createElement('div'); el.className = 'pop'; el.textContent = text;
+  host.appendChild(el);
+  setTimeout(() => el.remove(), 720);
+}
+function impact(n = 0.2) { game.shake = Math.max(game.shake || 0, n); }
 function updateHud() {
   for (const [r, s] of [[east, 'E'], [west, 'W']]) {
     $('st' + s).firstChild.style.width = Math.max(0, r.stamina) + '%';
@@ -208,15 +255,15 @@ function updateHud() {
 // ---------- ゲーム進行 ----------
 const game = {
   mode: 'cpu', phase: 'title', t: 0, score: [0, 0], timeScale: 1, nokottaT: 0,
-  charged: [false, false], chargeT: [0, 0], result: null, log: [],
-  event, sfx,
+  charged: [false, false], chargeT: [0, 0], result: null, log: [], shake: 0,
+  event, sfx, pop, impact,
 };
 let ais = [null, new CpuAI(west, east)];
 
 function setHelp() {
   const h = {
-    cpu: '東: WASD・矢印 移動 ／ J 突っ張り ／ K 組む ／ L 投げ・はたき ／ Shift 低い構え ／ R もう一番 ／ Esc タイトル',
-    '2p': '東: WASD・J/K/L・左Shift　|　西: 矢印・テンキー1/2/3（または , . /）・右Shift/テンキー0',
+    cpu: '東: 矢印 移動 ／ A 突っ張り ／ S 組む ／ D 投げ・はたき ／ F 低く ／ Space 立ち合い・寄り ／ R もう一番 ／ Esc タイトル',
+    '2p': '東: 矢印・A/S/D/F/Space　|　西: IJKL（またはテンキー8/4/6/2）・U/O/P・;または右Shift・Enter',
     auto: '観戦モード ／ R もう一番 ／ Esc タイトル',
   }[game.mode];
   $('help').textContent = h;
@@ -302,18 +349,25 @@ function decide(li, how) {
 const FIXED = 1 / 120;
 function physicsStep(dt) {
   const active = game.phase === 'hakkeyoi' || game.phase === 'bout' || game.phase === 'result';
-  // アクション
+  const now = performance.now();
   for (let i = 0; i < 2; i++) {
-    const acts = pending[i].splice(0);
-    if (!active) continue;
-    for (const a of acts) {
-      if (game.phase === 'hakkeyoi' && !game.charged[i]) { charge(i); continue; }
-      if (game.phase === 'result') continue;
+    const keep = [];
+    for (const item of pending[i]) {
+      const act = typeof item === 'string' ? item : item.act;
+      const t = typeof item === 'string' ? now : item.t;
+      if (now - t > 400) continue;
+      if (!active) { keep.push({ act, t }); continue; }
+      if (game.phase === 'hakkeyoi' && !game.charged[i]) { charge(i); keep.push({ act, t }); continue; }
+      if (game.phase === 'result' || game.phase === 'shikiri' || game.phase === 'miatte') { keep.push({ act, t }); continue; }
       const me = rik[i], opp = rik[1 - i];
-      if (a === 'tsuppari') me.tsuppari(opp, game);
-      else if (a === 'grip') me.grip(opp, game);
-      else if (a === 'waza') me.waza(opp, game);
+      if (me.crouch) { keep.push({ act, t }); continue; }
+      const onCool = (act === 'tsuppari' && me.cool.tsuppari > 0) || (act === 'grip' && me.cool.grip > 0) || (act === 'waza' && me.cool.throw > 0);
+      if (onCool) { keep.push({ act, t }); continue; }
+      if (act === 'tsuppari') me.tsuppari(opp, game);
+      else if (act === 'grip') me.grip(opp, game);
+      else if (act === 'waza') me.waza(opp, game);
     }
+    pending[i] = keep;
   }
   east.step(dt, west, game);
   west.step(dt, east, game);
@@ -339,12 +393,15 @@ function updatePhase(dt) {
   const human = [game.mode !== 'auto', game.mode === '2p'];
   const maps = [P1, P2];
   for (let i = 0; i < 2; i++) {
-    if (game.phase === 'title' || game.phase === 'result') { rik[i].ctrl.x = rik[i].ctrl.z = 0; continue; }
+    if (game.phase === 'title' || game.phase === 'result') { rik[i].ctrl.x = rik[i].ctrl.z = 0; rik[i].ctrl.drive = false; continue; }
     if (human[i]) readHuman(maps[i], rik[i]);
     else if (ais[i]) {
       const acts = ais[i].update(dt, game.phase, game.t);
       for (const a of acts) pending[i].push(a);
     }
+    if (rik[i].ctrl.drive && !rik[i]._driveHeld) { sfx('drive'); rik[i]._driveHeld = true; }
+    else if (!rik[i].ctrl.drive) rik[i]._driveHeld = false;
+    if (rik[i]._impact) { impact(rik[i]._impact); rik[i]._impact = 0; }
   }
   switch (game.phase) {
     case 'shikiri':
@@ -360,7 +417,7 @@ function updatePhase(dt) {
         const r = rik[i];
         if (!game.charged[i]) {
           const fwdIn = r.ctrl.x * r.fwd().x + r.ctrl.z * r.fwd().z;
-          if (fwdIn > 0.5 || game.t > 2.5) charge(i);
+          if (fwdIn > 0.5 || r.ctrl.drive || game.t > 2.5) charge(i);
           else { r.ctrl.x = r.ctrl.z = 0; }
         }
       }
@@ -384,20 +441,29 @@ function updateCamera(dt) {
   const a = east.group.position, b = west.group.position;
   const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
   const sep = Math.hypot(a.x - b.x, a.z - b.z);
+  const maxR = Math.max(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z), 0.4);
   let want, look;
   if (game.phase === 'title') {
-    orbit += dt * 0.12;
-    want = new THREE.Vector3(Math.sin(orbit) * 10, 4.5, Math.cos(orbit) * 10);
-    look = new THREE.Vector3(0, TOP + 0.6, 0);
+    orbit += dt * 0.1;
+    want = new THREE.Vector3(Math.sin(orbit) * 7.2, 3.4, Math.cos(orbit) * 7.2);
+    look = new THREE.Vector3(0, TOP + 0.7, 0);
   } else {
-    // 正面からのテレビ中継風アングル
-    const zoom = game.phase === 'result' ? 0.85 : 1;
-    want = new THREE.Vector3(mid.x * 0.55, TOP + (3.2 + sep * 0.35) * zoom, mid.z * 0.4 + (6.4 + sep * 0.7) * zoom);
-    look = new THREE.Vector3(mid.x * 0.85, TOP + 0.75, mid.z * 0.85);
+    // 低め・寄りの中継アングル。土俵が画面の大半を占める。土俵際では少し引く。
+    const edge = Math.max(0, maxR - RING_R * 0.4);
+    const dist = 4.7 + sep * 0.3 + edge * 0.85 + (game.phase === 'result' ? -0.3 : 0);
+    const ht = TOP + 1.95 + sep * 0.12 + edge * 0.2;
+    want = new THREE.Vector3(mid.x * 0.45, ht, mid.z * 0.3 + dist);
+    look = new THREE.Vector3(mid.x * 0.9, TOP + 0.85, mid.z * 0.75);
   }
   const k = Math.min(1, dt * 2.5);
   camPos.lerp(want, k); camTarget.lerp(look, k);
   camera.position.copy(camPos); camera.lookAt(camTarget);
+  if (game.shake > 0) {
+    const k = game.shake;
+    camera.position.x += (Math.random() - 0.5) * k * 0.22;
+    camera.position.y += (Math.random() - 0.5) * k * 0.12;
+    game.shake = Math.max(0, game.shake - dt * 2.8);
+  }
 
   // 行司は二人の横 (カメラの奥側) に立つ
   const axis = new THREE.Vector3(b.x - a.x, 0, b.z - a.z); if (axis.lengthSq() < 1e-4) axis.set(1, 0, 0); axis.normalize();
@@ -444,4 +510,4 @@ setHelp();
 requestAnimationFrame(frame);
 
 if (params.has('auto')) { game.mode = 'auto'; startBout(); }
-window.sumo = { touchIn, IS_TOUCH, game, east, west, errors, startBout, scene, camera };
+window.sumo = { touchIn, IS_TOUCH, game, east, west, errors, startBout, scene, camera, keys };
