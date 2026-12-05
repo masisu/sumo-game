@@ -70,33 +70,44 @@ addEventListener('blur', () => keys.clear());
 // ---------- タッチ操作 ----------
 const touchIn = { x: 0, y: 0, low: false };
 (function setupTouch() {
-  const zone = document.getElementById('stickZone'), base = document.getElementById('stickBase'), knob = document.getElementById('stickKnob');
-  let sid = null, ox = 0, oy = 0;
-  const R = 55;
-  const home = () => { base.style.left = ''; base.style.top = ''; knob.style.transform = ''; };
-  zone.addEventListener('pointerdown', e => {
+  const pad = document.getElementById('dpad');
+  let sid = null;
+  const DEAD = 0.2;
+  function applyPad(e) {
+    const r = pad.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const m = Math.hypot(dx, dy) / (Math.min(r.width, r.height) / 2);
+    pad.classList.remove('press-u', 'press-d', 'press-l', 'press-r');
+    if (m < DEAD) { touchIn.x = touchIn.y = 0; return; }
+    // 8方向: 十字の腕の間を押す／滑らせると斜め
+    const step = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
+    const a = step * (Math.PI / 4);
+    let x = Math.cos(a), y = Math.sin(a);
+    if (Math.abs(x) < 0.01) x = 0;
+    if (Math.abs(y) < 0.01) y = 0;
+    touchIn.x = x; touchIn.y = y;
+    if (y < -0.3) pad.classList.add('press-u');
+    if (y > 0.3) pad.classList.add('press-d');
+    if (x < -0.3) pad.classList.add('press-l');
+    if (x > 0.3) pad.classList.add('press-r');
+  }
+  pad.addEventListener('pointerdown', e => {
     e.preventDefault(); initAudio();
-    sid = e.pointerId; zone.setPointerCapture(e.pointerId);
-    const zr = zone.getBoundingClientRect();
-    ox = e.clientX; oy = e.clientY;
-    base.style.left = (e.clientX - zr.left) + 'px'; base.style.top = (e.clientY - zr.top) + 'px';
-    touchIn.x = touchIn.y = 0;
+    sid = e.pointerId; pad.setPointerCapture(e.pointerId);
+    applyPad(e);
   });
-  zone.addEventListener('pointermove', e => {
+  pad.addEventListener('pointermove', e => {
     if (e.pointerId !== sid) return;
     e.preventDefault();
-    let dx = e.clientX - ox, dy = e.clientY - oy;
-    const d = Math.hypot(dx, dy);
-    if (d > R) { dx *= R / d; dy *= R / d; }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    const m = Math.min(1, d / R);
-    const dead = 0.18;
-    if (m < dead) { touchIn.x = touchIn.y = 0; return; }
-    const k = (m - dead) / (1 - dead) / Math.max(1e-3, Math.hypot(dx, dy));
-    touchIn.x = dx * k; touchIn.y = dy * k;
+    applyPad(e);
   });
-  const end = e => { if (e.pointerId !== sid) return; sid = null; touchIn.x = touchIn.y = 0; home(); };
-  zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  const end = e => {
+    if (e.pointerId !== sid) return;
+    sid = null; touchIn.x = touchIn.y = 0;
+    pad.classList.remove('press-u', 'press-d', 'press-l', 'press-r');
+  };
+  pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end); pad.addEventListener('lostpointercapture', end);
   document.querySelectorAll('#btns .tb').forEach(b => {
     const act = b.dataset.act;
     b.addEventListener('pointerdown', e => {
@@ -126,6 +137,11 @@ function readHuman(map, r) {
   let x = 0, z = 0;
   if (keys.has(map.right)) x += 1; if (keys.has(map.left)) x -= 1;
   if (keys.has(map.down)) z += 1; if (keys.has(map.up)) z -= 1;
+  // 1P対CPU（および観戦以外の1人プレイ）では矢印キーでも東を動かす。2Pでは西専用。
+  if (map === P1 && game.mode !== '2p') {
+    if (keys.has('ArrowRight')) x += 1; if (keys.has('ArrowLeft')) x -= 1;
+    if (keys.has('ArrowDown')) z += 1; if (keys.has('ArrowUp')) z -= 1;
+  }
   if (map === P1 && (touchIn.x || touchIn.y)) { x += touchIn.x; z += touchIn.y; }
   // カメラ基準 (画面の右 = +X, 画面の奥 = -Z) をカメラの向きに合わせて回転
   const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
@@ -199,7 +215,7 @@ let ais = [null, new CpuAI(west, east)];
 
 function setHelp() {
   const h = {
-    cpu: '東: WASD 移動 ／ J 突っ張り ／ K 組む ／ L 投げ・はたき ／ Shift 低い構え ／ R もう一番 ／ Esc タイトル',
+    cpu: '東: WASD・矢印 移動 ／ J 突っ張り ／ K 組む ／ L 投げ・はたき ／ Shift 低い構え ／ R もう一番 ／ Esc タイトル',
     '2p': '東: WASD・J/K/L・左Shift　|　西: 矢印・テンキー1/2/3（または , . /）・右Shift/テンキー0',
     auto: '観戦モード ／ R もう一番 ／ Esc タイトル',
   }[game.mode];

@@ -50,9 +50,14 @@
   html, body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
   #touch { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 5; }
   body.touch #touch.on { display: block; }
-  #stickZone { position: absolute; left: 0; top: 30%; bottom: 0; width: 45%; pointer-events: auto; }
-  #stickBase { position: absolute; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(240,215,170,.55); background: rgba(30,18,8,.35); left: calc(env(safe-area-inset-left) + 110px); top: calc(100% - 110px); }
-  #stickKnob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: rgba(240,215,170,.75); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  #dpad { position: absolute; left: calc(env(safe-area-inset-left) + 16px); bottom: calc(env(safe-area-inset-bottom) + 16px); width: 160px; height: 160px; pointer-events: auto; }
+  .dpad-arm { position: absolute; background: rgba(28,16,8,.78); border: 2px solid rgba(240,215,170,.72); box-shadow: inset 0 1px 0 rgba(255,240,200,.12), 0 3px 8px rgba(0,0,0,.45); color: rgba(245,230,200,.92); font-size: 15px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .dpad-arm.u { left: 50%; top: 0; width: 56px; height: 64px; margin-left: -28px; border-radius: 12px 12px 6px 6px; }
+  .dpad-arm.d { left: 50%; bottom: 0; width: 56px; height: 64px; margin-left: -28px; border-radius: 6px 6px 12px 12px; }
+  .dpad-arm.l { top: 50%; left: 0; width: 64px; height: 56px; margin-top: -28px; border-radius: 12px 6px 6px 12px; }
+  .dpad-arm.r { top: 50%; right: 0; width: 64px; height: 56px; margin-top: -28px; border-radius: 6px 12px 12px 6px; }
+  .dpad-c { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(36,22,12,.95); border: 2px solid rgba(240,215,170,.5); pointer-events: none; z-index: 1; box-shadow: inset 0 0 8px rgba(0,0,0,.45); }
+  #dpad.press-u .dpad-arm.u, #dpad.press-d .dpad-arm.d, #dpad.press-l .dpad-arm.l, #dpad.press-r .dpad-arm.r { background: rgba(240,215,170,.9); color: #2a1a0a; box-shadow: 0 0 14px rgba(240,215,170,.5); }
   #btns { position: absolute; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 14px); width: 230px; height: 210px; pointer-events: none; }
   .tb { position: absolute; width: 78px; height: 78px; border-radius: 50%; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: var(--mincho); font-weight: 700; font-size: 17px; color: #fff3dc; border: 2px solid rgba(240,215,170,.75); box-shadow: 0 3px 8px rgba(0,0,0,.5); line-height: 1.1; }
   .tb small { font-size: 10px; font-weight: 400; opacity: .8; font-family: var(--gothic); }
@@ -76,7 +81,7 @@
   body.touch .kimarite { font-size: 52px; }
   body.touch button { font-size: 22px; padding: 14px 30px; min-height: 52px; touch-action: manipulation; }
   #rotateHint { position: fixed; left: 0; right: 0; bottom: 38%; text-align: center; font-size: 14px; opacity: .85; display: none; pointer-events: none; z-index: 6; }
-  @media (orientation: portrait) { body.touch #rotateHint.on { display: block; } body.touch .panel { width: 40vw; } body.touch .panel .lbl { display: none; } body.touch #score { top: calc(env(safe-area-inset-top) + 92px); } body.touch #btns { transform: scale(.85); transform-origin: right bottom; } }
+  @media (orientation: portrait) { body.touch #rotateHint.on { display: block; } body.touch .panel { width: 40vw; } body.touch .panel .lbl { display: none; } body.touch #score { top: calc(env(safe-area-inset-top) + 92px); } body.touch #btns { transform: scale(.85); transform-origin: right bottom; } body.touch #dpad { transform: scale(.9); transform-origin: left bottom; } }
   @media (max-height: 420px) { body.touch .panel .lbl { display: none; } }
 </style>
 <script type="importmap">
@@ -85,7 +90,13 @@
 </head>
 <body>
 <div id="touch">
-  <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
+  <div id="dpad" aria-label="十字キー">
+    <div class="dpad-arm u">▲</div>
+    <div class="dpad-arm d">▼</div>
+    <div class="dpad-arm l">◀</div>
+    <div class="dpad-arm r">▶</div>
+    <div class="dpad-c"></div>
+  </div>
   <div id="btns">
     <div class="tb" id="bJ" data-act="tsuppari">突っ張り<small>J</small></div>
     <div class="tb" id="bK" data-act="grip">組む<small>K</small></div>
@@ -120,10 +131,10 @@
     <button data-mode="cpu">一人で取る（対 CPU）</button>
     <button data-mode="2p" class="desktop-only">二人で取る</button>
     <button data-mode="auto" class="sub">観戦（CPU 同士）</button>
-    <div class="controls touch-only">左側をなぞって移動 ／ 右のボタンで技<br>「はっけよい！」で前に倒して立ち合い。<br>相手を俵の外に出すか、土につけたら勝ち。</div>
+    <div class="controls touch-only">左の十字キーで移動（斜めも可）／ 右のボタンで技<br>「はっけよい！」で前に倒して立ち合い。<br>相手を俵の外に出すか、土につけたら勝ち。</div>
     <div class="controls desktop-only">
-      <b>東（1P）</b>：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動 ／ <kbd>J</kbd> 突っ張り ／ <kbd>K</kbd> 組む・離す ／ <kbd>L</kbd> 投げ（組み時）・はたき ／ <kbd>Shift</kbd> 低い構え<br>
-      <b>西（2P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>（テンキー）または <kbd>,</kbd><kbd>.</kbd><kbd>/</kbd> 技 ／ テンキー<kbd>0</kbd> または 右<kbd>Shift</kbd> 低い構え<br>
+      <b>東（1P）</b>：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> または <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>J</kbd> 突っ張り ／ <kbd>K</kbd> 組む・離す ／ <kbd>L</kbd> 投げ（組み時）・はたき ／ <kbd>Shift</kbd> 低い構え<br>
+      <b>西（2P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動（2人プレイ時は西専用）／ <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>（テンキー）または <kbd>,</kbd><kbd>.</kbd><kbd>/</kbd> 技 ／ テンキー<kbd>0</kbd> または 右<kbd>Shift</kbd> 低い構え<br>
       立ち合い：「はっけよい」の後に前へ入力で立つ。遅れると不利。<br>
       勝ち：相手の足を俵の外に出す／足の裏以外を土につける。<br>
       <kbd>R</kbd> もう一番　<kbd>Esc</kbd> タイトル　<kbd>V</kbd> 実況音声 ON/OFF
