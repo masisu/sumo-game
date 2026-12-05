@@ -253,7 +253,7 @@ export class Rikishi {
     this.gripTarget = null; this.gripConstraint = null;
     this.lastHit = null;
     this.contactAge = 99; this.lostContact = 99;
-    this.overcommit = 0;
+    this.overcommit = 0; this.underPressure = false;
     this.fallTime = 0; this.fallDir = new THREE.Vector3();
     this.touched = false;
     this.edgeMsgCool = 0; this.drive = 0; this.surge = 1; this.hitFlash = 0; this._impact = 0; this.visualLean = 0; this._driveHeld = false; this.surgeSeed = Math.random() * 6.28; this.surgePhase = Math.random() * 6.28;
@@ -268,6 +268,17 @@ export class Rikishi {
 
   fwd() { return new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
   pos() { return new THREE.Vector3(this.body.position.x, 0, this.body.position.z); }
+  snapFeet() {
+    const fw = this.fwd();
+    const right = new THREE.Vector3(fw.z, 0, -fw.x);
+    const p = this.pos();
+    const w = this.crouch || this.ctrl.low ? 0.5 : 0.42;
+    for (let i = 0; i < 2; i++) {
+      const s = i === 0 ? -1 : 1;
+      this.feet[i].pos.copy(p).addScaledVector(right, s * w).addScaledVector(fw, -0.05);
+      this.feet[i].stepping = false; this.feet[i].lift = 0;
+    }
+  }
   vel() { return new THREE.Vector3(this.body.velocity.x, 0, this.body.velocity.z); }
 
   // ---------- 技 ----------
@@ -339,9 +350,8 @@ export class Rikishi {
         game.pop?.(name); game.sfx('throw'); game.impact?.(0.35);
       } else {
         opp.body.velocity.x += side.x * 0.8; opp.body.velocity.z += side.z * 0.8;
-        opp.balance -= 14;
-        this.balance -= 22;
-        this.hit('selfthrow', opp);
+        opp.balance -= 10;
+        // こらえられただけでは自分は倒れない（スタミナは既に消費）
         game.event(`${this.shikona} 投げをこらえられた`);
       }
     } else if (opp.state === 'stand') {
@@ -358,11 +368,11 @@ export class Rikishi {
         opp.balance -= dmg;
         opp.body.velocity.x += -to.x * 1.2; opp.body.velocity.z += -to.z * 1.2;
         opp.hit('hataki', this);
+        opp.overcommit = 1;
         opp.fallDir.copy(to).negate();
         game.event('はたいた！');
         game.pop?.('はたき込み'); game.sfx('slap'); game.impact?.(0.28);
       } else {
-        this.balance -= 12;
         game.event(`${this.shikona} 引いてしまった`);
       }
     }
@@ -434,6 +444,8 @@ export class Rikishi {
       } else this.visualLean += (0 - this.visualLean) * Math.min(1, dt * 6);
       // 地面の摩擦 (踏ん張り)
       let mu = 0.75 * (low ? 1.4 : 1) * (edge ? 1.45 : 1);
+      const receding = -v.dot(fw);
+      if (contact && receding > 0.4 && (opp.drive || 0) > (this.drive || 0) + 400) mu *= 0.72;
       const fricMax = mu * this.mass * GRAV;
       if (speed > 1e-4) {
         const cosv = il < 0.1 ? -1 : inp.dot(v) / (speed * Math.max(il, 1e-3));
@@ -447,28 +459,29 @@ export class Rikishi {
       if (low) this.stamina -= 0.5 * dt;
       this.stamina = clamp(this.stamina, 0, 100);
 
-      // バランス
+      // バランス: 一人で走・旋回・停止・低い構え・空振りの寄りでは絶対に減らない。
+      // 削られるのは、相手の持続的な圧力・技が決まったとき・土俵際で押し込まれたときだけ。
       const back = -v.dot(fw);
-      const lat = Math.abs(v.dot(new THREE.Vector3(fw.z, 0, -fw.x)));
       let loss = 0;
-      if (back > 0.25 && contact) {
-        loss += back * 16 * (low ? 0.6 : 1);
-        if (!this.lastHit || performance.now() / 1000 - this.lastHit.t > 0.6 || this.lastHit.type === 'push' || this.lastHit.type === 'yori')
-          this.hit(opp.gripTarget === this ? 'yori' : 'push', opp);
-      }
-      if (lat > 0.9) loss += (lat - 0.9) * 10;
-      // 圧力: 相手の押す力が自分より強いとバランスを削られる
-      if (contact) {
+      this.underPressure = false;
+      if (contact && opp.state === 'stand') {
+        const resist = low ? 0.32 : 1;
+        if (back > 0.35) {
+          loss += back * 9 * resist;
+          this.underPressure = true;
+          if (!this.lastHit || performance.now() / 1000 - this.lastHit.t > 0.6 || this.lastHit.type === 'push' || this.lastHit.type === 'yori')
+            this.hit(opp.gripTarget === this ? 'yori' : 'push', opp);
+        }
         const diff = (opp.drive || 0) - (this.drive || 0) * 0.9;
-        if (diff > 0) loss += diff / 3300 * 26 * (low ? 0.7 : 1) * (this.h > opp.h + 0.1 ? 1.4 : 1);
+        if (diff > 500) {
+          loss += (diff / 3300) * 14 * resist * (this.h > opp.h + 0.1 ? 1.2 : 1);
+          this.underPressure = true;
+          if (edge && back > 0.15) loss *= 1.55;
+        }
       }
-      // 前のめり (相手がいなくなって空振り)
-      if (inp.dot(fw) > 0.5 && !contact && this.lostContact < 0.6 && speed > 1.3 && v.dot(fw) > 0.9) {
-        loss += 22 * speed * (low ? 0.6 : 1);
-        this.overcommit = 1;
-      } else this.overcommit = Math.max(0, this.overcommit - dt);
+      this.overcommit = Math.max(0, this.overcommit - dt);
       if (loss > 0) this.balance -= loss * dt;
-      else this.balance += (low ? 11 : 7) * dt * (0.35 + 0.65 * this.stamina / 100);
+      else this.balance += (low ? 52 : 40) * dt;
       this.balance = Math.min(100, this.balance);
 
       if (edge && contact && back > 0.2) {
@@ -485,7 +498,17 @@ export class Rikishi {
 
     this.updateFeet(dt);
 
-    if (this.balance <= 0) this.fall(game, opp);
+    // 立ち中は剛体を直立に固定。倒れるのは相手にバランスを切られたときだけ。
+    b.fixedRotation = true;
+    b.angularVelocity.setZero();
+    b.velocity.y = 0;
+    b.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), this.yaw);
+
+    if (this.balance <= 0) {
+      const recent = this.lastHit && this.lastHit.by && this.lastHit.by !== this && (performance.now() / 1000 - this.lastHit.t < 2.2);
+      if (recent || this.underPressure) this.fall(game, opp);
+      else this.balance = 8; // 自分の動きだけでは倒さない
+    }
   }
 
   updateFeet(dt) {

@@ -510,4 +510,12 @@ setHelp();
 requestAnimationFrame(frame);
 
 if (params.has('auto')) { game.mode = 'auto'; startBout(); }
-window.sumo = { touchIn, IS_TOUCH, game, east, west, errors, startBout, scene, camera, keys };
+window.sumo = { touchIn, IS_TOUCH, game, east, west, errors, startBout, scene, camera, keys, ais,
+  setPassive(i) {
+    ais[i] = null;
+    const r = rik[i];
+    r.ctrl.x = r.ctrl.z = 0; r.ctrl.drive = false; r.ctrl.low = false;
+    r.removeGrip();
+    r.snapFeet();
+  },
+};
