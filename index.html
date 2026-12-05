@@ -100,6 +100,17 @@
   #rotateHint { position: fixed; left: 0; right: 0; bottom: 38%; text-align: center; font-size: 14px; opacity: .85; display: none; pointer-events: none; z-index: 6; }
   @media (orientation: portrait) { body.touch #rotateHint.on { display: block; } body.touch .panel { width: 40vw; } body.touch .panel .lbl { display: none; } body.touch #score { top: calc(env(safe-area-inset-top) + 92px); } body.touch #btns { transform: scale(.85); transform-origin: right bottom; } body.touch #dpad { transform: scale(.9); transform-origin: left bottom; } }
   @media (max-height: 420px) { body.touch .panel .lbl { display: none; } }
+
+  .form { font-family: var(--mincho); font-size: 13px; color: #ffe9b8; letter-spacing: .08em; margin-top: 5px; min-height: 1.2em; }
+  #pops .pop { font-family: var(--mincho); font-size: clamp(22px, 4vw, 40px); font-weight: 800; color: #fff7e6; text-shadow: 0 2px 0 #6d1f1f, 0 0 12px rgba(0,0,0,.7); animation: popin .7s forwards; }
+  @keyframes popin { 0% { opacity: 0; transform: scale(.8);} 15% { opacity: 1; transform: none;} 70% { opacity: 1;} 100% { opacity: 0; } }
+  #howto .card { text-align: left; max-width: min(720px, 94vw); max-height: 82vh; overflow: auto; pointer-events: auto; }
+  #howto h2 { text-align: center; font-family: var(--mincho); letter-spacing: .15em; }
+  #howto h3 { font-family: var(--mincho); margin: 14px 0 6px; color: #ffe9b8; }
+  #howto p, #howto li { font-size: 14px; line-height: 1.7; opacity: .95; }
+  #howto ul { margin: 0; padding-left: 1.2em; }
+  .tb { font-size: 15px; text-align: center; padding: 4px; }
+  .tb small { display: block; margin-top: 2px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js", "cannon-es": "./vendor/cannon-es.js" } }
@@ -115,11 +126,11 @@
     <div class="dpad-c"></div>
   </div>
   <div id="btns">
-    <div class="tb" id="bJ" data-act="tsuppari">突っ張り<small>A</small></div>
-    <div class="tb" id="bK" data-act="grip">組む<small>S</small></div>
-    <div class="tb" id="bL" data-act="waza">投げ<small>はたき</small></div>
-    <div class="tb" id="bP" data-act="drive">寄り<small>押し込み</small></div>
-    <div class="tb" id="bS">低く<small>長押し</small></div>
+    <div class="tb" id="bJ" data-act="A">突っ張り<small>A</small></div>
+    <div class="tb" id="bK" data-act="S">まわし<small>S</small></div>
+    <div class="tb" id="bL" data-act="D">はたき<small>D</small></div>
+    <div class="tb" id="bP" data-act="drive">押し<small>Space</small></div>
+    <div class="tb" id="bS">腰を落とす<small>F</small></div>
   </div>
 </div>
 <div id="rotateHint">📱 横向きにすると遊びやすいです</div>
@@ -128,21 +139,23 @@
     <span class="side">東</span><span class="name" id="nE">雷電山</span>
     <div class="lbl">体力</div><div class="bar st" id="stE"><i></i></div>
     <div class="lbl">バランス</div><div class="bar bl" id="blE"><i></i></div>
-    <span class="tag" id="gE">組み</span> <span class="tag" id="lE" style="background:#2c4a6d">低い構え</span>
+    <span class="tag" id="gE">組み</span> <span class="tag" id="lE" style="background:#2c4a6d">腰を落とす</span>
+    <div class="form" id="fmE">突き押し</div>
   </div>
   <div class="panel" id="pW">
     <span class="name" id="nW">黒鷲</span><span class="side">西</span>
     <div class="lbl">体力</div><div class="bar st" id="stW"><i></i></div>
     <div class="lbl">バランス</div><div class="bar bl" id="blW"><i></i></div>
-    <span class="tag" id="lW" style="background:#2c4a6d">低い構え</span> <span class="tag" id="gW">組み</span>
+    <span class="tag" id="lW" style="background:#2c4a6d">腰を落とす</span> <span class="tag" id="gW">組み</span>
+    <div class="form" id="fmW">突き押し</div>
   </div>
   <div id="score">東 0 − 0 西</div>
   <div id="call"></div>
   <div id="events"></div>
   <div id="pops"></div>
   <div id="keyGuide">
-    <span id="kg1"><kbd>↑←↓→</kbd> 移動　<span class="kg" data-act="tsuppari"><kbd>A</kbd> 突っ張り</span>　<span class="kg" data-act="grip"><kbd>S</kbd> 組む</span>　<span class="kg" data-act="waza"><kbd>D</kbd> 投げ</span>　<span class="kg" data-act="low"><kbd>F</kbd> 低く</span>　<span class="kg" data-act="drive"><kbd>Space</kbd> 寄り</span></span>
-    <span id="kg2">西 <kbd>IJKL</kbd>　<kbd>U</kbd>突っ張り　<kbd>O</kbd>組む　<kbd>P</kbd>投げ　<kbd>;</kbd>低く　<kbd>Enter</kbd>寄り</span>
+    <span id="kg1"><kbd>↑←↓→</kbd> 移動　<span class="kg" data-act="A"><kbd>A</kbd> 突っ張り</span>　<span class="kg" data-act="S"><kbd>S</kbd> まわし</span>　<span class="kg" data-act="D"><kbd>D</kbd> はたき</span>　<span class="kg" data-act="low"><kbd>F</kbd> 腰を落とす</span>　<span class="kg" data-act="drive"><kbd>Space</kbd> 押し</span></span>
+    <span id="kg2">西 <kbd>IJKL</kbd>　<kbd>U</kbd>/<kbd>O</kbd>/<kbd>P</kbd> は東の A/S/D と同じ　<kbd>;</kbd>腰　<kbd>Enter</kbd>押し</span>
   </div>
   <div id="help"></div>
 </div>
@@ -150,17 +163,18 @@
 <div class="overlay on" id="title">
   <div class="card">
     <h1>大相撲 3D</h1>
-    <h2>はっけよい — 物理演算の相撲</h2>
+    <h2>はっけよい — 突き押しと四つ相撲</h2>
     <button data-mode="cpu">一人で取る（対 CPU）</button>
     <button data-mode="2p" class="desktop-only">二人で取る</button>
     <button data-mode="auto" class="sub">観戦（CPU 同士）</button>
-    <div class="controls touch-only">左の十字キーで移動（斜めも可）／ 右のボタンで技<br>「寄り」を長押しで押し込み。「はっけよい！」で前か寄りで立ち合い。<br>相手を俵の外に出すか、土につけたら勝ち。</div>
+    <button type="button" id="howToBtn" class="sub">あそびかた</button>
+    <div class="controls touch-only">左の十字キーで移動 ／ 右のボタンは局面で技が変わります（突き押し／差し手／四つ）。<br>
+      「はっけよい」で前か押しボタン。<br>あそびかたを開くと流れを説明します。</div>
     <div class="controls desktop-only">
-      <b>東（1P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>A</kbd> 突っ張り ／ <kbd>S</kbd> 組む・離す ／ <kbd>D</kbd> 投げ（組み時）・はたき ／ <kbd>F</kbd> 低く構える ／ <kbd>Space</kbd> 立ち合い・寄り（押し込み）<br>
-      <b>西（2P）</b>：<kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd>（またはテンキー<kbd>8</kbd><kbd>4</kbd><kbd>6</kbd><kbd>2</kbd>）移動 ／ <kbd>U</kbd> 突っ張り ／ <kbd>O</kbd> 組む ／ <kbd>P</kbd> 投げ・はたき ／ <kbd>;</kbd> または右<kbd>Shift</kbd>・テンキー<kbd>0</kbd> 低く ／ <kbd>Enter</kbd> 寄り<br>
-      立ち合い：「はっけよい」の後に前へ進むか <kbd>Space</kbd> で立つ。遅れると不利。<br>
-      勝ち：相手の足を俵の外に出す／足の裏以外を土につける。<br>
-      <kbd>R</kbd> もう一番　<kbd>Esc</kbd> タイトル　<kbd>V</kbd> 実況音声 ON/OFF
+      <b>東（1P）</b>：<kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 移動 ／ <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> は局面で技が変わる ／ <kbd>F</kbd> 腰を落とす ／ <kbd>Space</kbd> 立ち合い・押し・寄り<br>
+      <b>西（2P）</b>：<kbd>IJKL</kbd>（またはテンキー）／ <kbd>U</kbd><kbd>O</kbd><kbd>P</kbd> が A/S/D ／ <kbd>;</kbd> または右<kbd>Shift</kbd> 腰 ／ <kbd>Enter</kbd> 押し・寄り<br>
+      画面下のキーガイドが今の局面の技を表示します。「あそびかた」または <kbd>H</kbd> で詳しい説明。<br>
+      <kbd>R</kbd> もう一番　<kbd>Esc</kbd> タイトル　<kbd>V</kbd> 実況音声
     </div>
   </div>
 </div>
@@ -172,6 +186,44 @@
     <div id="rDetail" style="opacity:.8;margin-bottom:14px"></div>
     <button id="again">もう一番</button>
     <button id="toTitle" class="sub">タイトルへ</button>
+  </div>
+</div>
+
+<div class="overlay" id="howto">
+  <div class="card">
+    <h2>あそびかた</h2>
+    <h3>1. 立ち合い</h3>
+    <p>「はっけよい」のあと、<kbd>Space</kbd> または前への移動で立ちます。<kbd>Space</kbd> はぶちかまし、<kbd>S</kbd> は差しにいく、<kbd>A</kbd> は張り差し、<kbd>D</kbd> は変化。早く立つと先手になります。遅れると立ち遅れです。</p>
+    <h3>2. 離れた状態（突き押し）</h3>
+    <p>まわしを取らずに戦う相撲です。</p>
+    <ul>
+      <li><kbd>A</kbd> 突っ張り … 相手を離し、差し手も防ぎます</li>
+      <li><kbd>Space</kbd> 押し（長押し）… 低く構えると強い「はず押し」</li>
+      <li><kbd>S</kbd> まわしを取りにいく</li>
+      <li><kbd>D</kbd> 引き・はたき・いなし … 無謀に出てきた相手にはたきが決まります。低く安定して押している相手には負けて、自分が持っていかれます</li>
+      <li><kbd>F</kbd> 腰を落とす（長押し）… はたきや投げを残します</li>
+    </ul>
+    <h3>3. 差し手争い</h3>
+    <p>まわしを取りにきたら、相手は <kbd>S</kbd> のおっつけや <kbd>A</kbd> の突き放すで防ぎます。差せば「差した！」、防がれれば「おっつけて差させない」。突っ張りをいなして潜り込むと差せることもあります。</p>
+    <h3>4. 四つ相撲（まわしを取ったあと）</h3>
+    <ul>
+      <li><kbd>Space</kbd> 寄り … もろ差しや差し＋上手、腰を落としたがぶり寄りが強い</li>
+      <li><kbd>S</kbd> 投げ … 上手があれば上手投げ、差しがあれば下手投げ。相手が前に出てきたところで決まりやすく、腰を落とされると残されます。失敗すると相手に寄りの隙</li>
+      <li><kbd>D</kbd> 掛け・吊り … 横移動で外掛け／内掛け、真正面で吊り</li>
+      <li><kbd>A</kbd> 上手を切る、または巻き替え（巻き替え中は相手に寄りの隙）</li>
+      <li><kbd>F</kbd> 腰を落とす … 寄り・吊り・投げを残す。俵では残し、後ろ＋投げはうっちゃり</li>
+    </ul>
+    <h3>駆け引きの目安</h3>
+    <ul>
+      <li>はたき・引き は、高く出てきた押しに勝つ。低い安定した押しには負ける</li>
+      <li>突っ張り・おっつけ は、差しにいくのを止める</li>
+      <li>いなしや潜り込み は、突っ張りを空にする</li>
+      <li>投げ は、相手の寄りの出足に合わせると決まる</li>
+      <li>腰を落とす は、投げと吊りを残す</li>
+    </ul>
+    <h3>勝ち</h3>
+    <p>相手の足が俵の外に出るか、足の裏以外が土についたら勝ち。決まり手は、そのとき決まっていた技（寄り切り、押し出し、はたき込み、上手投げ など）からつきます。</p>
+    <p style="text-align:center;margin-top:16px"><button type="button" id="howClose">閉じる</button></p>
   </div>
 </div>
 <script type="module" src="./js/main.js"></script>

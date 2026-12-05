@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { RING_R, TOP, G_GROUND, G_RIK, groundHeightAt } from './dohyo.js';
+import { tickCombat, gripPower, hasMawashi, rangeOf, finishPressure, clearHands } from './combat.js';
 
 export const H_STAND = 1.0, H_LOW = 0.8, H_CROUCH = 0.58;
 const GRAV = 9.82;
@@ -247,10 +248,16 @@ export class Rikishi {
     this.crouch = true;
     this.state = 'stand';
     this.balance = 100; this.stamina = 100;
-    this.ctrl = { x: 0, z: 0, low: false };
-    this.cool = { tsuppari: 0, grip: 0, throw: 0 };
+    this.ctrl = { x: 0, z: 0, low: false, drive: false };
+    this.cool = { tsuppari: 0, grip: 0, throw: 0, A: 0, S: 0, D: 0 };
     this.thrust = 0; this.thrustHand = 0;
     this.gripTarget = null; this.gripConstraint = null;
+    this.hands = { L: 'none', R: 'none' };
+    this.reaching = 0; this.reachHand = 'R';
+    this.prefInside = Math.random() < 0.5 ? 'R' : 'L';
+    this.tel = null; this.yoriWindow = 0; this.maki = 0;
+    this.initiative = 0; this.tachiai = null; this.settledYotsu = false; this.winWaza = null;
+    this.ottsukeT = 0; this.inashiT = 0; this._gripImprove = 0;
     this.lastHit = null;
     this.contactAge = 99; this.lostContact = 99;
     this.overcommit = 0; this.underPressure = false;
@@ -282,7 +289,16 @@ export class Rikishi {
   vel() { return new THREE.Vector3(this.body.velocity.x, 0, this.body.velocity.z); }
 
   // ---------- 技 ----------
-  hit(type, by, extra = {}) { this.lastHit = { type, by, t: performance.now() / 1000, ...extra }; this.hitFlash = 0.3; if (by && by !== this) this._impact = 0.22; }
+  hit(type, by, extra = {}) {
+    const now = performance.now() / 1000;
+    const prev = this.lastHit;
+    const decisive = ['throw', 'hataki', 'hiki', 'gake', 'tsuri', 'utchari', 'tsukiotoshi'];
+    if (prev && now - prev.t < 1.8 && decisive.includes(prev.type) && ['push', 'yori', 'tsuppari'].includes(type))
+      return;
+    this.lastHit = { type, by, t: now, ...extra };
+    this.hitFlash = 0.3;
+    if (by && by !== this) this._impact = 0.22;
+  }
 
   tsuppari(opp, game) {
     if (this.state !== 'stand' || this.crouch || this.cool.tsuppari > 0 || this.stamina < 4) return;
@@ -382,6 +398,11 @@ export class Rikishi {
     if (this.gripConstraint) { this.world.removeConstraint(this.gripConstraint); }
     this.gripConstraint = null; this.gripTarget = null;
   }
+  clearCombat() {
+    this.removeGrip();
+    clearHands(this);
+    this.tel = null; this.reaching = 0; this.yoriWindow = 0; this.maki = 0;
+  }
 
   // ---------- 物理ステップ ----------
   step(dt, opp, game) {
@@ -423,24 +444,47 @@ export class Rikishi {
     let edge = false;
     for (const f of this.feet) if (f.pos.length() > RING_R - 0.2) edge = true;
 
+    tickCombat(dt, this, opp, game);
+    const gp = gripPower(this, opp);
+    const rng = rangeOf(this, opp);
+    const press = finishPressure(game.phase === 'bout' ? game.t : 0);
+
     if (!this.crouch) {
       // 推進力
       const stam = 0.45 + 0.55 * clamp(this.stamina / 100, 0, 1);
       const bal = 0.55 + 0.45 * clamp(this.balance / 100, 0, 1);
       let P = 3300 * stam * bal * (low ? 0.88 : 1);
       const towardOpp = inp.dot(to);
-      if (this.gripTarget && towardOpp > 0.3) P *= 1.35;           // 寄り
-      if (contact && towardOpp > 0.3 && this.h < opp.h - 0.08) P *= 1.18; // 低い方が有利
-      P *= this.surge;
+      if (hasMawashi(this) && towardOpp > 0.3) P *= 1.28 * gp;      // 寄り
+      if (contact && towardOpp > 0.3 && this.h < opp.h - 0.08) P *= 1.18;
+      if (low && c.drive && rng === 'yotsu') P *= 1.12; // がぶり寄り
+      P *= this.surge * press;
       b.force.x += inp.x * P; b.force.z += inp.z * P;
       this.drive = Math.max(0, towardOpp) * P;
-      // Space / 寄りボタン: 相手方向への押し込み
+      // Space: 突き押しでは「押し」、四つでは「寄り」
       if (c.drive) {
-        const dp = 2600 * stam * bal;
+        let dp = 2600 * stam * bal * (rng === 'yotsu' ? gp : (low ? 1.22 : 1));
+        if ((opp.drive || 0) < 350) dp *= 1.28; // 相手が踏み込んでいないと持っていきやすい
+        dp *= press;
         b.force.x += to.x * dp; b.force.z += to.z * dp;
         this.drive += dp;
         this.stamina -= 18 * dt;
-        this.visualLean += (0.18 - this.visualLean) * Math.min(1, dt * 8);
+        this.visualLean += ((rng === 'yotsu' ? 0.2 : 0.16) - this.visualLean) * Math.min(1, dt * 8);
+        if (contact && towardOpp > 0.15) {
+          const typ = hasMawashi(this) ? 'yori' : 'push';
+          if (!opp.lastHit || performance.now() / 1000 - opp.lastHit.t > 0.45)
+            opp.hit(typ, this, { name: typ === 'yori' ? (low ? 'がぶり寄り' : '寄り') : '押し' });
+          // 長く続いたら、勝っている側が相手を俵へ運ぶ（膠着防止）
+          if (game.t > 6 && this.drive > (opp.drive || 0) + 200) {
+            const out = opp.pos();
+            const orl = Math.hypot(out.x, out.z);
+            if (orl > 0.15) {
+              const k = 900 * press;
+              b.force.x += out.x / orl * k;
+              b.force.z += out.z / orl * k;
+            }
+          }
+        }
       } else this.visualLean += (0 - this.visualLean) * Math.min(1, dt * 6);
       // 地面の摩擦 (踏ん張り)
       let mu = 0.75 * (low ? 1.4 : 1) * (edge ? 1.45 : 1);
@@ -560,8 +604,11 @@ export class Rikishi {
       if (v.length() > 0.4) this.fallDir.copy(v).normalize();
       else this.fallDir.copy(this.fwd());
     }
-    this.removeGrip();
-    if (opp.gripTarget === this) { opp.removeGrip(); opp.balance -= 15; }
+    this.clearCombat();
+    if (opp.gripTarget === this || hasMawashi(opp)) {
+      // 投げられた側が落ちると相手の組みもほどける
+      opp.removeGrip();
+    }
     b.fixedRotation = false;
     b.updateMassProperties();
     b.collisionFilterMask = G_GROUND | G_RIK;
@@ -620,12 +667,18 @@ export class Rikishi {
     const targets = [new THREE.Vector3(), new THREE.Vector3()];
     for (let i = 0; i < 2; i++) {
       const si = i === 0 ? -1 : 1;
+      const hk = i === 0 ? 'L' : 'R';
+      const kind = this.hands[hk];
+      const ext = Math.min(1.05, opp.pos().distanceTo(this.pos()) - 0.18);
       if (this.state !== 'stand') targets[i].set(si * 0.75, 0.3, 0.45);
       else if (this.crouch) targets[i].set(si * 0.22, -h + 0.02, 0.62);
-      else if (this.gripTarget) {
-        const ext = Math.min(1.05, opp.pos().distanceTo(this.pos()) - 0.18);
-        targets[i].set(si * 0.2, -0.28, ext);
-      } else if (this.thrust > 0 && i === this.thrustHand) {
+      else if (kind === 'sashi') targets[i].set(-si * 0.12, 0.1, ext * 0.9); // 差し: 相手の脇の下へ横断
+      else if (kind === 'uwate') targets[i].set(si * 0.58, -0.44, ext * 0.5); // 上手: 外側からまわし
+      else if (kind === 'ottsuke') targets[i].set(si * 0.58, 0.18, 0.42); // おっつけ
+      else if (this.reaching > 0 && this.reachHand === hk) targets[i].set(si * 0.12, -0.22, 0.9);
+      else if (this.tel?.move === 'sashi' && (this.reachHand || this.prefInside) === hk) targets[i].set(si * 0.1, -0.2, 0.88);
+      else if (this.tel?.move === 'hataki') targets[i].set(si * 0.35, 0.35, 0.35 + (i === this.thrustHand ? 0.4 : 0));
+      else if (this.thrust > 0 && i === this.thrustHand) {
         const k = Math.sin(this.thrust * Math.PI);
         targets[i].set(si * 0.18, 0.5, 0.4 + 0.85 * k);
       } else if (this.ctrl.drive) targets[i].set(si * 0.28, 0.05, 0.7);
@@ -634,7 +687,8 @@ export class Rikishi {
       this.handPos[i].lerp(targets[i], Math.min(1, dt * 16));
       const sh = new THREE.Vector3(si * 0.44, 0.68, 0.04);
       const hand = this.handPos[i];
-      const el = sh.clone().lerp(hand, 0.5).add(new THREE.Vector3(si * 0.16, -0.16, -0.04));
+      const flare = kind === 'ottsuke' ? 0.32 : kind === 'sashi' ? 0.06 : 0.16;
+      const el = sh.clone().lerp(hand, 0.5).add(new THREE.Vector3(si * flare, kind === 'sashi' ? -0.08 : -0.16, kind === 'uwate' ? 0.04 : -0.04));
       placeLimb(i === 0 ? L.uarmL : L.uarmR, sh, el);
       placeLimb(i === 0 ? L.farmL : L.farmR, el, hand);
       (i === 0 ? this.elbowL : this.elbowR).position.copy(el);
